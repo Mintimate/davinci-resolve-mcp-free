@@ -22,7 +22,7 @@ Motion made inside Resolve (titles, Fusion keyframes) and made outside it and la
 
 ## Installed Fusion templates (Resolve 21.2.1+)
 
-Use `insert_fusion_template(template_name="Text+", kind="title", start_seconds=2, duration_seconds=3, track=3)` for a directly editable item. Use the exact installed name and `kind="generator"` for a Fusion generator. Both use the template defaults. Confirm `ok` and `native` before using the returned track and index. Inspect the first, middle and last frames for font or plugin problems. If placement is uncertain, inspect the target before retrying and keep any reported scratch timeline.
+Use `insert_fusion_template(template_name="Text+", kind="title", start_seconds=2, duration_seconds=3, track=3)` for a directly editable item. Use the exact installed name and `kind="generator"` for a Fusion generator. Both use the template defaults. Confirm `ok` and `native`, then call `inspect_fusion` with the returned `track` and `index`. Check `clip_id` matches before selecting a control. Inspect the first, middle and last frames for font or plugin problems. If placement is uncertain, inspect the target before retrying and keep any reported scratch timeline.
 
 ## Workflow
 
@@ -40,6 +40,8 @@ Use `insert_fusion_template(template_name="Text+", kind="title", start_seconds=2
    - `warnings` names Inspector settings of the clip (zoom, position, crop, flip) that the file leaves out.
    - `mode="dynamic_zoom"` switches Resolve's Dynamic Zoom on (`remove=true` switches it off): a fixed slow move from 1.25x out to the full frame. Its direction and ease cannot be set by script.
 4. **Keyframes on any title input** — `keyframe_fusion(index, input, keys=[{"seconds": 0, "value": 0.05}, {"seconds": 2, "value": 0.2}])`.
+   - First call `inspect_fusion(index=0, track=2)` on the actual clip. Pass its exact `fusion_tool` name to inspect the inputs, using `next_offset` to page. Inspect groups before their internal Text+ nodes. Select by ID when labels repeat.
+   - Confirm the same clip and one composition. Use `include_values=true` only when you need the existing value. Preserve connected, expression-driven, keyed or unknown inputs. A static control still needs the right type and range.
    - For a Text+ added from Resolve's Effects library or a Fusion Composition sitting on the timeline. Point inputs such as `Center` take `point: [x, y]`.
    - Useful inputs: `Size`, `Center`, `Opacity1`, `End` (Write On), `Angle`. A wrong name comes back with `similar` and the keyable `inputs`.
    - Not for `add_title`'s titles (they are compound clips; give `add_title` an animation) and not for video clips.

@@ -68,6 +68,16 @@ def test_native_template_via_stdio(live_bridge, isolated_home):
                         duration_seconds=2, track=3, channel="bridge")
             result = await agent.call("insert_fusion_template", **args)
             assert result["ok"] and result["native"] and result["duration_frames"] == 48
+            # Hand the actual position to the reader. A compound or stale index
+            # would give us a missing comp or a different clip ID here.
+            target = dict(track=result["track"], index=result["index"], channel="bridge")
+            graph = await agent.call("inspect_fusion", **target)
+            assert graph["ok"] and graph["clip_id"] == result["clip_id"]
+            title = next(t for t in graph["tools"] if t["reg_id"] == "TextPlus")
+            text = await agent.call("inspect_fusion", **target, fusion_tool=title["name"],
+                                    input="StyledText", include_values=True)
+            assert text["inputs"][0]["driver"] == "static"
+            assert text["inputs"][0]["value"] == "Title"
             # An occupied destination must not silently put a second copy elsewhere.
             conflict = await agent.call("insert_fusion_template", **args)
             assert not conflict["ok"] and "occupied" in conflict["error"]

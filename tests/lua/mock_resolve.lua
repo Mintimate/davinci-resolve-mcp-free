@@ -604,7 +604,21 @@ function Timeline:InsertFusionTitleIntoTimeline(name)
   function tool:GetInputList()
     local list = {}
     for id, kind in pairs(input_types) do
-      list[#list + 1] = { GetAttrs = function() return { INPS_ID = id, INPS_DataType = kind } end }
+      list[#list + 1] = {
+        GetAttrs = function() return { INPS_ID = id, INPS_DataType = kind } end,
+        GetExpression = function() return nil end,
+        GetConnectedOutput = function()
+          local driver = self[id]
+          if driver then return { GetTool = function() return driver end } end
+        end,
+        GetKeyFrames = function()
+          local driver, frames = self[id], {}
+          if driver and driver.GetKeyFrames then
+            for frame in pairs(driver:GetKeyFrames()) do frames[#frames + 1] = frame end
+          end
+          return frames
+        end,
+      }
     end
     return list
   end
