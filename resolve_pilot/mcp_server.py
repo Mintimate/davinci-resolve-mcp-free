@@ -57,6 +57,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
 from resolve_pilot import __version__, _jobs, analyzers, bridge, control, luts, resolve_app, traps, verified
 from resolve_pilot.bridge import console
+from resolve_pilot.analyzers import audio_mix as audio_prep, background
 from resolve_pilot.analyzers import frames as frame_grab
 from resolve_pilot.analyzers import speech as speech_levels
 from resolve_pilot.analyzers import thumbnails as thumbs
@@ -418,15 +419,19 @@ def tool(annotations: ToolAnnotations, title: str | None = None):
     """
     def decorator(fn):
         _TOOLS[fn.__name__] = (fn, annotations)
+        read_only = bool(annotations.model_dump(by_alias=True).get("readOnlyHint"))
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            token = control.READ_ONLY_REQUEST.set(read_only)
             try:
                 return fn(*args, **kwargs)
             except ToolError:
                 raise
             except Exception as e:
                 raise ToolError(_explain(e)) from e
+            finally:
+                control.READ_ONLY_REQUEST.reset(token)
 
         mcp.tool(title=title, annotations=annotations)(wrapper)
         _compact_registered(fn.__name__)
@@ -549,8 +554,8 @@ def _bridge_on_this_resolve(resolve_version: str | None, studio: bool,
         return False, (
             f"Resolve {resolve_version} Free: the bridge cannot start. Workspace > Scripts entries "
             "start nothing, and the Console's Lua cannot reach files: io, ffi, dofile, require and "
-            "the bmd file, clipboard and process functions are gone (measured on 21.2.0 Free; "
-            "reported on 21.1.2). On macOS the tools reach Resolve through its Console window "
+            "bmd file access are unavailable (measured on 21.2.0 Free, reported on 21.1.2 "
+            "and 21.2.1). On macOS the tools reach Resolve through its Console window "
             "instead (channel 'console', measured on 21.2.0 Free): the server types the Lua into "
             "Workspace > Console and reads the answer, with Resolve left in the background. "
             "That needs Accessibility permission. On Windows and Linux: paste a tool's "
@@ -587,8 +592,8 @@ def resolve_pilot_status() -> dict[str, Any]:
     if not has_ffmpeg:
         next_steps.append("Install ffmpeg (macOS: brew install ffmpeg, Windows: winget install ffmpeg, "
                           "Linux: apt install ffmpeg); media analysis and frames need it.")
+    can_start, note = _bridge_on_this_resolve(resolve_version, studio_app, app_store)
     if channel == "manual":
-        can_start, note = _bridge_on_this_resolve(resolve_version, studio_app, app_store)
         if can_start:
             start_it = ("start it from Workspace > Console as the next step says" if app_store else
                         "ask the user to click Workspace > Scripts > ResolvePilotBridge in Resolve")
@@ -642,6 +647,8 @@ def resolve_pilot_status() -> dict[str, Any]:
         },
         "next_steps": next_steps,
     }
+    if not can_start and not br.running:
+        result["bridge"]["detail"] = note
     if running_err:
         result["resolve_running_error"] = _tcc_permission_message(running_err) or running_err
     return result
@@ -676,8 +683,10 @@ def setup_bridge(
 ) -> dict[str, Any]:
     """Set up the live Lua bridge that lets you control Resolve directly — in the Free edition too.
 
-    The bridge is a small Lua loop the USER starts inside Resolve once per session; it then
-    runs your requests (get_resolve_state, import_timeline, run_lua, ...). Prefer
+    On macOS with Resolve Free 21.1.2+ use action='start' to check the Console directly.
+    Open a project first. Check console_ready even when bridge_running is false.
+
+    For versions that support the file bridge, prefer
     action='install' and tell the user: "In Resolve choose Workspace > Scripts >
     ResolvePilotBridge (restart Resolve if it is not listed yet)". Then check with
     action='status'.
@@ -686,24 +695,30 @@ def setup_bridge(
     the bridge. `bridge_running` says whether it worked; `left_for_user` is what to pass on
     when a step could not be done. Resolve starts with an untitled project: open the one
     you need with manage_projects.
-    Where the bridge cannot run (Resolve Free 21.1.2+), 'start' makes sure Resolve's Console
-    answers instead (macOS): `console_ready` says whether it does. No bridge is needed then.
     """
     if action == "status":
-        return {**bridge.status().to_dict(), "console": console.status(refresh=True).to_dict()}
+        report = bridge.status().to_dict()
+        can_start, note = _bridge_on_this_resolve(*_resolve_app())
+        if not can_start and not report["running"]:
+            report.update(bridge_can_start=False, detail=note)
+        return {**report, "console": console.status(refresh=True).to_dict()}
     if action == "start":
         return _start_bridge(idle_minutes, wait_seconds)
     if action == "stop":
         return {"was_running": bridge.stop()}
+    can_start, note = _bridge_on_this_resolve(*_resolve_app())
     if action == "show_script":
         return {
             "lua_code": bridge.render_script(idle_minutes),
-            "instructions": (
-                "In DaVinci Resolve: Workspace > Console, choose the Lua tab (21.1 opens straight "
-                "at a Lua> prompt), paste the whole script and press Enter. It prints '[bridge] ... ready' and keeps running in "
-                "the background. Keep Resolve open."
+            "instructions": note if not can_start else (
+                "Open Workspace > Console and choose Lua. Paste the whole script and press Enter. "
+                "It prints '[bridge] ... ready' and keeps running in the background. Keep Resolve open."
             ),
         }
+    if not can_start:
+        return {"bridge_can_start": False, "resolve_note": note,
+                "instructions": "Open a project and call setup_bridge(action='start') "
+                                "to check the macOS Console. No file bridge is needed."}
     path = bridge.install_script(idle_minutes)
     out: dict[str, Any] = {
         "installed": str(path),
@@ -717,7 +732,6 @@ def setup_bridge(
             "it is running."
         ),
     }
-    can_start, note = _bridge_on_this_resolve(*_resolve_app())
     if note:
         out["bridge_can_start"] = can_start
         out["resolve_note"] = note
@@ -762,7 +776,11 @@ def _start_bridge(idle_minutes: int, wait_seconds: float) -> dict[str, Any]:
     these as this machine lets us do, and plain words for the rest."""
     if bridge.status().running:
         return {"bridge_running": True, "already_running": True}
-    out: dict[str, Any] = {"bridge_running": False, "installed": str(bridge.install_script(idle_minutes))}
+    out: dict[str, Any] = {"bridge_running": False}
+    # Older versions must see the script at launch. Console-only builds need no
+    # access to the Scripts directory, including the sandboxed App Store build.
+    if resolve_app.file_bridge_possible(*_resolve_app()[:2]):
+        out["installed"] = str(bridge.install_script(idle_minutes))
     deadline = time.monotonic() + wait_seconds
 
     def wait_for(done) -> bool:
@@ -816,6 +834,8 @@ def _start_bridge(idle_minutes: int, wait_seconds: float) -> dict[str, Any]:
     if not can_start:
         out["bridge_can_start"] = False
         return _start_console(out, deadline)
+    if "installed" not in out:  # a different edition turned out to be running
+        out["installed"] = str(bridge.install_script(idle_minutes))
     if len(installed) > 2 and installed[2]:   # App Store: the bridge is not in its Scripts menu
         out["left_for_user"] = [
             "In Resolve open Workspace > Console (Área de trabajo > Consola de comandos in Spanish), "
@@ -878,6 +898,16 @@ def _start_console(out: dict[str, Any], deadline: float) -> dict[str, Any]:
         time.sleep(2.0)
     out["left_for_user"] = [f"Resolve's Console did not answer: {error}"]
     return out
+
+
+@tool(EDIT_RESOLVE, title="Reset Resolve console")
+def reset_console() -> dict[str, Any]:
+    """Reopen Resolve's Console on macOS and verify that Lua responds.
+
+    Clears output when the Clear button is accessible. Check cleared in the result.
+    May bring Resolve forward. Requires Accessibility and may need Automation permission.
+    """
+    return console.reset_console()
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -992,6 +1022,59 @@ def _job_running(job: dict[str, Any], doing: str, tool_name: str) -> dict[str, A
         "elapsed_seconds": job["elapsed_seconds"],
         "next_step": f"Still {doing} in the background. Call {tool_name} again with the same arguments.",
     }
+
+
+def _media_job(name: str, wait_seconds: float, fn, *args) -> dict[str, Any]:
+    key = name + "-" + hashlib.sha1(json.dumps(args).encode()).hexdigest()[:14]
+    job = _jobs.run(key, lambda _report: fn(*args), wait_seconds)
+    if job["status"] == "running":
+        return _job_running(job, "processing media", name)
+    return {"status": "done", **job["result"]}
+
+
+@tool(READ, title="Measure loudness")
+def measure_loudness(path: str, wait_seconds: JobWait = ANALYSIS_WAIT) -> dict[str, Any]:
+    """Measure integrated LUFS, true peak and loudness range with local ffmpeg.
+
+    Silent or unmeasurable values are returned as null. This reads the first audio stream.
+    """
+    return _media_job("measure_loudness", wait_seconds, audio_prep.measure, path)
+
+
+@tool(WRITE_FILES, title="Prepare dialogue audio")
+def prepare_dialogue_audio(path: str, output_path: str,
+                           wait_seconds: JobWait = ANALYSIS_WAIT) -> dict[str, Any]:
+    """Write a compressed and loudness-normalised WAV from the first audio stream.
+
+    This processes the whole file; it does not distinguish speakers. Never overwrites files.
+    """
+    return _media_job("prepare_dialogue_audio", wait_seconds, audio_prep.prepare,
+                      path, output_path, "dialogue")
+
+
+@tool(WRITE_FILES, title="Prepare music audio")
+def prepare_music_audio(path: str, output_path: str, dialogue_path: str | None = None,
+                        gain_db: float = -18.0, wait_seconds: JobWait = ANALYSIS_WAIT) -> dict[str, Any]:
+    """Write a quieter music WAV, optionally ducked by a synchronised dialogue file.
+
+    Both inputs must start at the same timeline position. Output contains music only;
+    import it alongside the dialogue. Never overwrites files.
+    """
+    return _media_job("prepare_music_audio", wait_seconds, audio_prep.prepare,
+                      path, output_path, "music", dialogue_path, gain_db)
+
+
+@tool(WRITE_FILES, title="Create blurred background")
+def create_blurred_background(path: str, output_path: str, width: int = 1920,
+                              height: int = 1080, blur: int = 20,
+                              wait_seconds: JobWait = ANALYSIS_WAIT) -> dict[str, Any]:
+    """Write a blurred full-frame background: PNG still or silent MP4 video.
+
+    The source is scaled to fill and cropped centrally. Import the result on a track
+    beneath the original. ffmpeg runs locally and existing files are never overwritten.
+    """
+    return _media_job("create_blurred_background", wait_seconds, background.make_background,
+                      path, output_path, width, height, blur)
 
 
 @tool(READ, title="Detect scene cuts")
@@ -2210,13 +2293,14 @@ def get_resolve_state(
     args = dict(include_clips=include_clips, track_type=track_type, track_index=track_index,
                 include_markers=include_markers)
     if control.choose_channel(channel) == "manual":
+        cs = console.status()
         return {
             "channel": "manual",
             "connected": False,
             "lua_code": lua_lib.snippet_dump_project_info(),
             "instructions": control.PASTE_INSTRUCTIONS,
-            "note": "Not connected to Resolve. Ask the user to paste this and read you the Console "
-                    "output, or set up the live bridge with setup_bridge.",
+            "note": cs.detail if cs.automatic and not cs.usable else (
+                "Manual mode. Paste this code into the Lua Console to read the project state."),
         }
     return control.perform(lua_lib.snippet_get_state(**args),
                            lambda: _studio().resolve_state(**args), channel)
@@ -2325,12 +2409,15 @@ def append_clips(
         "Frame rate for the new timeline; default: the project's. Read back in timeline.fps. "
         "If Resolve does not keep that rate, the call fails and nothing is appended."))] = None,
     channel: Channel = "auto",
+    close_gaps: bool = False,
 ) -> dict[str, Any]:
     """Build or extend a timeline live: append source ranges to the current, a named or a new
     timeline, without an FCPXML round trip.
 
     Seconds are converted with the source clip's own fps (source range) and the timeline's
-    fps (record position) inside Resolve. Returns the timeline items that actually landed
+    fps (record position) inside Resolve. With close_gaps, an explicitly positioned clip
+    whose requested start matches the previous clip's expected end on the same track is
+    placed at its actual end instead. Returns the timeline items that actually landed
     (track, start/end seconds) plus `warnings` wherever Resolve did something other than
     asked; check them. Verify with get_resolve_state(include_clips=true) or timeline_frames.
     """
@@ -2339,9 +2426,9 @@ def append_clips(
          "in_seconds": c.in_seconds, "out_seconds": c.out_seconds, "duration_seconds": c.duration_seconds,
          "track": c.track, "media": c.media, "record_seconds": c.record_seconds}
         for c in clips or []])
-    code = lua_lib.snippet_append_clips(rows, timeline, new_timeline, new_timeline_fps)
+    code = lua_lib.snippet_append_clips(rows, timeline, new_timeline, new_timeline_fps, close_gaps)
     return control.perform(
-        code, lambda: _studio().append_clips(rows, timeline, new_timeline, new_timeline_fps),
+        code, lambda: _studio().append_clips(rows, timeline, new_timeline, new_timeline_fps, close_gaps),
         channel, timeout=45.0 + 10.0 * len(rows))
 
 
@@ -2367,6 +2454,79 @@ def remove_clips(
     code = lua_lib.snippet_remove_clips(indices, track_type, track_index, names, ripple)
     return control.perform(
         code, lambda: _studio().remove_clips(indices, track_type, track_index, names, ripple), channel)
+
+
+def _perform_move(code: str, channel: Channel, confirm: bool) -> dict[str, Any]:
+    token = control.READ_ONLY_REQUEST.set(not confirm)
+    try:
+        return control.perform(code, None, channel, timeout=120.0 if confirm else 45.0)
+    finally:
+        control.READ_ONLY_REQUEST.reset(token)
+
+
+@tool(DESTRUCTIVE, title="Move clips")
+def move_clips(
+    indices: Annotated[list[int], Field(min_length=1, description=(
+        "0-based clip indices on the track, as get_resolve_state(include_clips=true) lists them."))],
+    track_type: Literal["video", "audio"] = "video",
+    track_index: Annotated[int, Field(ge=1)] = 1,
+    by_seconds: Annotated[float | None, Field(description=(
+        "Shift the selected clips by this many seconds (positive = right, negative = left). "
+        "Give either by_seconds or to_seconds."))] = None,
+    to_seconds: Annotated[float | None, Field(ge=0, description=(
+        "Move the first selected clip to this timeline position in seconds (preserving relative "
+        "spacing of the other selected clips). Give either by_seconds or to_seconds."))] = None,
+    to_track: Annotated[int | None, Field(ge=1, description=(
+        "Destination track index on the same track_type (added if needed). Default: same track."))] = None,
+    skip_titles_and_generators: Annotated[bool, Field(description=(
+        "Skip title/generator items that have no media pool item instead of refusing."))] = False,
+    confirm: Annotated[bool, Field(description=(
+        "Dry run by default (returns what will be carried over and what will be lost). "
+        "Pass confirm=true to create a checkpoint and re-lay the clips."))] = False,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Move timeline clips by deleting and re-appending them at the new position.
+
+    Resolve's scripting API cannot move existing clips, so this re-lays media-backed clips
+    and copies back readable properties (zoom, pan, crop, opacity, clip colour, enabled),
+    while grades, OFX, transitions, volume and keyframes are LOST. Returns a dry-run report
+    by default; only acts when confirm=true, after creating a checkpoint timeline.
+    """
+    import datetime as _dt
+    label = f"before move_clips {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    code = lua_lib.snippet_move_clips(
+        indices, track_type, track_index, by_seconds, to_seconds, to_track,
+        skip_titles_and_generators, confirm, label)
+    return _perform_move(code, channel, confirm)
+
+
+@tool(DESTRUCTIVE, title="Ripple shift clips")
+def ripple_shift(
+    from_seconds: Annotated[float, Field(ge=0, description=(
+        "Shift clips starting at or after this timeline position (seconds from timeline start)."))],
+    by_seconds: Annotated[float, Field(description=(
+        "Offset in seconds (positive = right, negative = left; must be non-zero)."))],
+    tracks: Annotated[list[str] | None, Field(description=(
+        "Tracks to shift, e.g. ['video:1', 'audio:1'] or ['V1', 'A1']. Omit for all video and audio tracks."))] = None,
+    skip_titles_and_generators: Annotated[bool, Field(description=(
+        "Skip title/generator items that have no media pool item instead of refusing."))] = False,
+    confirm: Annotated[bool, Field(description=(
+        "Dry run by default (returns what will be carried over and what will be lost). "
+        "Pass confirm=true to create a checkpoint and re-lay the clips."))] = False,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Shift all clips at or after from_seconds by by_seconds across tracks (dry-run by default).
+
+    Re-lays media-backed clips (delete + append) and copies back readable properties (zoom, pan,
+    crop, opacity, clip colour, enabled), while grades, OFX, transitions, volume and keyframes
+    are LOST. Refuses tracks holding titles or generators unless skip_titles_and_generators=true.
+    Only acts when confirm=true, after creating a checkpoint timeline.
+    """
+    import datetime as _dt
+    label = f"before ripple_shift {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    code = lua_lib.snippet_ripple_shift(
+        from_seconds, by_seconds, tracks, skip_titles_and_generators, confirm, label)
+    return _perform_move(code, channel, confirm)
 
 
 class MarkerSpec(BaseModel):
@@ -2760,20 +2920,26 @@ def queue_render(
     end_seconds: Annotated[float | None, Field(gt=0, description="...to here.")] = None,
     export_audio: bool | None = None,
     channel: Channel = "auto",
+    cleanup_after_render: bool = False,
 ) -> dict[str, Any]:
     """Add the current timeline (or a part of it) to the render queue, optionally starting it.
 
     Social delivery: make_format_version(aspect='9:16') first, then queue_render(format='mp4',
     codec='H264', width=1080, height=1920). A 16:9 timeline rendered at 9:16 is letterboxed,
-    not cropped. The job's real settings come back in `settings`.
+    not cropped. The job's real settings come back in `settings`. Deliver size and frame
+    rate are reset to the timeline. Resolve restores the format and codec when readable.
+    With cleanup_after_render=true, wait up to ten minutes and remove only a completed job.
+    Set the client timeout above 630 seconds for this option. After a client timeout,
+    check render_status before queueing again.
     """
     args = (preset, target_dir, custom_name, start, format, codec, width, height,
             start_seconds, end_seconds, export_audio)
     simple = all(v is None for v in args[4:])
     return control.perform(
-        lua_lib.snippet_render_current_timeline(*args),
-        (lambda: _studio().render_current_timeline(preset, target_dir, custom_name, start)) if simple else None,
-        channel,
+        lua_lib.snippet_render_current_timeline(*args, cleanup_after_render),
+        (lambda: _studio().render_current_timeline(preset, target_dir, custom_name, start,
+                                                   cleanup_after_render)) if simple else None,
+        channel, timeout=630 if cleanup_after_render else 60,
     )
 
 
@@ -3302,6 +3468,27 @@ def animate_clip(
     return {"status": "done", **job["result"]}
 
 
+@tool(EDIT_RESOLVE, title="Duplicate a title")
+def duplicate_title(
+    track: Annotated[int, Field(ge=1, description="Source video track index (1-based) holding the title.")],
+    index: Annotated[int, Field(ge=0, description=(
+        "0-based clip index on that track, as get_resolve_state(include_clips=true) lists it."))],
+    at_seconds: Annotated[float, Field(ge=0, description="Timeline position in seconds for the duplicate.")],
+    to_track: Annotated[int | None, Field(ge=2, description=(
+        "Destination video track (>= 2); omit to use the lowest free track above V1 (added if needed)."))] = None,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Duplicate an existing title onto at_seconds without disturbing V1.
+
+    If the source title is already a compound clip (e.g. from add_title), appends it directly.
+    If it is a Fusion Text+ title, reads its text and style inputs, builds a compound clip
+    on a scratch timeline (reusing how add_title works) and appends it on a free track above V1.
+    """
+    return control.perform(
+        lua_lib.snippet_duplicate_title(track, index, at_seconds, to_track),
+        None, channel, timeout=60.0)
+
+
 @tool(EDIT_RESOLVE, title="Checkpoints and project backup")
 def checkpoint(
     action: Annotated[Literal["save", "list", "restore", "export_project"], Field(description=(
@@ -3738,8 +3925,12 @@ _LUA_ONLY = ["bridge", "console", "manual"]  # no Studio Python path
 # Tools with a `channel` parameter default to _LIVE; tools without one need no Resolve.
 _TOOL_CHANNELS: dict[str, list[str]] = {
     "run_lua": ["bridge", "console"],
+    "reset_console": ["macos_ui"],
     "timeline_frames": ["studio", "bridge", "console"],
     "add_title": _LUA_ONLY,
+    "duplicate_title": _LUA_ONLY,
+    "move_clips": _LUA_ONLY,
+    "ripple_shift": _LUA_ONLY,
     "insert_fusion_template": _LUA_ONLY,
     "inspect_fusion": _LUA_ONLY,
     "checkpoint": _LUA_ONLY,
@@ -3757,7 +3948,7 @@ _TOOL_CHANNELS: dict[str, list[str]] = {
     "menu_pick": ["macos_ui"],
     "open_ai_feature": ["macos_ui"],
 }
-_MACOS_ONLY = {"screenshot_resolve", "send_keystroke", "menu_pick", "open_ai_feature"}
+_MACOS_ONLY = {"reset_console", "screenshot_resolve", "send_keystroke", "menu_pick", "open_ai_feature"}
 
 _CHANNEL_NOTES = {
     "studio": "Resolve Studio's Python scripting API: direct control. Studio only.",

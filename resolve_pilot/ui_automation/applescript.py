@@ -33,6 +33,8 @@ MENU_TITLES: dict[str, dict[str, str]] = {
     # Spanish, 20.3.2 Free (Mac App Store)
     "es": {"Workspace": "Área de trabajo", "Scripts": "Secuencias de comandos",
            "Console": "Consola de comandos"},
+    # Simplified Chinese menu names from the Resolve 21.2.1 macOS launcher.
+    "zh-Hans": {"Workspace": "工作区", "Scripts": "脚本", "Console": "控制台"},
 }
 
 _PAGE_SHORTCUTS: dict[Page, tuple[str, str]] = {

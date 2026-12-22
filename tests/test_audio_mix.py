@@ -9,6 +9,7 @@ import subprocess
 import pytest
 
 from resolve_pilot import mcp_server
+from resolve_pilot.analyzers import audio_mix
 
 FFMPEG = shutil.which("ffmpeg")
 pytestmark = pytest.mark.skipif(not (FFMPEG and shutil.which("ffprobe")), reason="ffmpeg not installed")
@@ -80,3 +81,25 @@ def test_with_video_copies_the_picture_and_replaces_the_sound(tmp_path, media):
                                       capture_output=True, text=True).stdout)["streams"]
     kinds = {s["codec_type"]: s["codec_name"] for s in probe}
     assert kinds == {"video": "h264", "audio": "aac"}
+
+
+def test_audio_tools_process_and_measure_real_files(tmp_path):
+    src = tmp_path / "source.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "sine=frequency=440:duration=3", str(src)], check=True)
+    before = mcp_server.measure_loudness(str(src))
+    assert before["status"] == "done"
+    assert before["integrated_lufs"] is not None
+    quiet = tmp_path / "quiet.wav"
+    assert mcp_server.prepare_music_audio(str(src), str(quiet), gain_db=-12)["status"] == "done"
+    assert audio_mix.measure(str(quiet))["integrated_lufs"] < before["integrated_lufs"] - 10
+    duck = tmp_path / "duck.wav"
+    audio_mix.prepare(str(src), str(duck), "music", str(src), -3)
+    assert duck.exists()
+    levelled = tmp_path / "dialogue.wav"
+    assert mcp_server.prepare_dialogue_audio(str(src), str(levelled))["status"] == "done"
+    assert audio_mix.measure(str(levelled))["integrated_lufs"] is not None
+    with pytest.raises(FileExistsError):
+        audio_mix.prepare(str(src), str(src), "dialogue")
+    with pytest.raises(FileExistsError):
+        audio_mix.prepare(str(src), str(quiet), "music")

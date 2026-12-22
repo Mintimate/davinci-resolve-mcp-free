@@ -587,6 +587,8 @@ def test_the_project_manager_is_known_by_its_title(monkeypatch):
     assert console._project_manager_in_front()
     shown["window"] = Window("Project Manager")
     assert console._project_manager_in_front()
+    shown["window"] = Window("项目管理器")
+    assert console._project_manager_in_front()
     shown["window"] = Window("resolve-pilot-21")
     assert not console._project_manager_in_front()
 
@@ -881,7 +883,7 @@ def test_the_console_is_opened_in_the_language_of_resolves_menus():
     # Seen on 20.3.2 Free in Spanish: with the Console closed, clicking Workspace > Console
     # raised, and the request ended as "Resolve's windows kept changing".
     script = console._TYPE
-    assert '{{"Workspace", "Console"}, {"Área de trabajo", "Consola de comandos"}}' in script
+    assert '{{"Workspace", "Console"}, {"Área de trabajo", "Consola de comandos"}, {"工作区", "控制台"}}' in script
     assert 'if exists menu item (item 2 of t)' in script
     assert 'click menu item "Console" of menu 1 of menu bar item "Workspace"' not in script
     assert 'if not (my openConsole()) then return "NOCONSOLE"' in script
@@ -1126,10 +1128,9 @@ def test_an_app_that_quit_is_not_waited_for(monkeypatch):
 # ── whether the channel is there ─────────────────────────────────────────────
 
 def test_auto_uses_the_console_only_where_the_bridge_cannot_run(monkeypatch):
-    _a_mac_with_resolve(monkeypatch, "21.2.0")
-    assert control.choose_channel("auto") == "console"
-    _a_mac_with_resolve(monkeypatch, "21.1.2")
-    assert control.choose_channel("auto") == "console"
+    for version in ("21.1.2", "21.2.0", "21.2.1", "21.2.2"):
+        _a_mac_with_resolve(monkeypatch, version)
+        assert control.choose_channel("auto") == "console"
     for version, studio in (("20.3.0", False), ("21.1.1", False), ("21.2.0", True), (None, False)):
         _a_mac_with_resolve(monkeypatch, version, studio)
         assert control.choose_channel("auto") == "manual", version
@@ -1476,20 +1477,129 @@ def test_the_console_is_known_by_its_name_in_resolves_language():
     assert console._is_console_window(El("AXWindow", AXTitle="Console"))
     assert not console._is_console_window(El("AXWindow", AXTitle="Edit Marker"))
     assert not console._is_console_window(El("AXWindow", AXTitle="Consola de comandos", AXSubrole="AXDialog"))
-    assert 'winTitle is in {"Console", "Consola de comandos"}' in console._FIND
+    assert 'winTitle is in {"Console", "Consola de comandos", "控制台"}' in console._FIND
 
 
-def test_a_closed_console_is_opened_through_resolves_spanish_menus(resolve_ui, monkeypatch):
+@pytest.mark.parametrize("workspace, title", [("Área de trabajo", "Consola de comandos"), ("工作区", "控制台")])
+def test_a_closed_console_is_opened_through_localized_menus(resolve_ui, monkeypatch, workspace, title):
     ui = resolve_ui
     console_win = ui.window
     ui.app.attributes.update(AXFocusedWindow=ui.main, AXWindows=[ui.main])
-    item = El("AXMenuItem", AXTitle="Consola de comandos", AXEnabled=True)
+    item = El("AXMenuItem", AXTitle=title, AXEnabled=True)
     item.on_perform = lambda: ui.app.attributes.update(
         AXFocusedWindow=console_win, AXWindows=[ui.main, console_win])
-    bar_item = El("AXMenuBarItem", AXTitle="Área de trabajo", AXChildren=[El("AXMenu", AXChildren=[item])])
+    bar_item = El("AXMenuBarItem", AXTitle=workspace, AXChildren=[El("AXMenu", AXChildren=[item])])
     ui.app.attributes["AXMenuBar"] = El("AXMenuBar", AXChildren=[bar_item])
     monkeypatch.setattr(console, "_frontmost", lambda: OTHER_APP)
     monkeypatch.setattr(console, "_activate", lambda bundle, settle_seconds=1.5: None)
     assert ui.quiet.open_window() is True
     assert item.performed == ["AXPress"]
     assert ui.quiet.type("return 1") is True
+
+
+def test_read_only_console_failure_resets_and_retries_once(monkeypatch):
+    calls = []
+    def execute(code, timeout):
+        calls.append(code)
+        if len(calls) == 1:
+            raise console.ConsoleInterrupted("Console window closed")
+        return bridge.BridgeResult(True, 42, None, "", 0)
+    monkeypatch.setattr(console, "exec_lua", execute)
+    monkeypatch.setattr(console, "reset_console", lambda **kw: calls.append(("reset", kw["clear"])))
+    token = control.READ_ONLY_REQUEST.set(True)
+    try:
+        assert control.exec_live("console", "return 42", 1).result == 42
+    finally:
+        control.READ_ONLY_REQUEST.reset(token)
+    assert calls == ["return 42", ("reset", False), "return 42"]
+
+
+def test_edit_console_failure_never_retries(monkeypatch):
+    calls = []
+    def execute(code, timeout):
+        calls.append(code)
+        raise console.ConsoleInterrupted("request may have run")
+    monkeypatch.setattr(console, "exec_lua", execute)
+    monkeypatch.setattr(console, "reset_console", lambda **kw: calls.append("reset"))
+    with pytest.raises(console.ConsoleError):
+        control.exec_live("console", "change timeline", 1)
+    assert calls == ["change timeline"]
+
+
+def test_reset_window_reopens_and_checks_lua(con, monkeypatch):
+    con.background = True
+    monkeypatch.setattr(con.quiet, "clear_output", lambda: True, raising=False)
+    assert mcp_server.reset_console() == {
+        "ok": True, "reopened": True, "cleared": True, "language": "Lua"}
+    assert con.closed == 1 and con.open
+    assert "return 1" in con.typed[-1]
+
+
+def test_reset_without_ax_clear_control_still_verifies_lua(con):
+    assert not console.reset_console()["cleared"]
+    assert con.closed == 1 and con.open
+
+
+def test_reset_checks_reply_and_releases_lock(con, monkeypatch):
+    monkeypatch.setattr(console, "_ask", lambda *args: '{"id":"stale","ok":true,"result":1}')
+    with pytest.raises(console.ConsoleUnavailable, match="Lua did not respond"):
+        console.reset_console()
+    assert not console._lock.locked()
+
+
+def test_reset_respects_disabled_console(monkeypatch):
+    monkeypatch.setattr(console, "_probe", lambda: pytest.fail("must not probe Resolve"))
+    with pytest.raises(console.ConsoleUnavailable, match="Turned off"):
+        mcp_server.reset_console()
+
+
+@pytest.mark.parametrize("failure", [console.ConsoleUnavailable, console.ConsoleError, bridge.BridgeBusy])
+def test_read_only_does_not_reopen_on_permission_error_timeout_or_busy(monkeypatch, failure):
+    def fail(code, timeout):
+        raise failure("not available")
+
+    monkeypatch.setattr(console, "exec_lua", fail)
+    monkeypatch.setattr(console, "reset_console", lambda **kw: pytest.fail("unexpected reset"))
+    token = control.READ_ONLY_REQUEST.set(True)
+    try:
+        with pytest.raises(failure):
+            control.exec_live("console", "return 42", 1)
+    finally:
+        control.READ_ONLY_REQUEST.reset(token)
+
+
+def test_only_press_an_identified_console_clear_button(resolve_ui):
+    ui = resolve_ui
+    ui.shown.attributes["AXValue"] = "output"
+    unknown = El("AXButton", AXTitle="Other")
+    ui.window.attributes["AXChildren"].append(unknown)
+    assert not ui.quiet.clear_output() and not unknown.performed
+    button = El("AXButton", AXTitle="Cls")
+    button.on_perform = lambda: ui.shown.attributes.update(AXValue="")
+    ui.window.attributes["AXChildren"].append(button)
+    assert ui.quiet.clear_output() and button.performed == ["AXPress"]
+
+
+def test_registered_read_recovers_once_and_edit_never_replays(con, monkeypatch):
+    # Use the SDK wrapper, the real Console helper under restricted Lua and a lost reply.
+    monkeypatch.setattr(control, "studio_status", lambda refresh=False: (False, "Free"))
+    monkeypatch.setattr(resolve_app, "installed", lambda: ("21.2.2", False, True))
+    manager = mcp_server.mcp._tool_manager
+    original = console._ask
+    attempts = []
+
+    def drop_reply(rid, code, timeout):
+        text = original(rid, code, timeout)
+        attempts.append(code)
+        if len(attempts) == 1 or "add_markers" in code:
+            raise console.ConsoleInterrupted("lost reply")
+        return text
+
+    monkeypatch.setattr(console, "_ask", drop_reply)
+    state = manager.get_tool("get_resolve_state").fn()
+    assert state["project"] == "Test Project" and state["channel"] == "console"
+    assert len(attempts) == 3 and attempts[0] == attempts[2] and attempts[1] == "return 1"
+    assert not control.READ_ONLY_REQUEST.get()
+    with pytest.raises(mcp_server.ToolError, match="lost reply"):
+        manager.get_tool("add_markers").fn(markers=[mcp_server.MarkerSpec(frame=1, name="once")])
+    assert len(attempts) == 4 and con.closed == 1

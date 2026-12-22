@@ -32,6 +32,7 @@ import subprocess
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from resolve_pilot import __version__, resolve_app
@@ -76,6 +77,10 @@ _Timer = threading.Timer
 
 class ConsoleError(BridgeError):
     """The Console could not be driven, or did not answer."""
+
+
+class ConsoleInterrupted(ConsoleError):
+    """A window or reply was lost. Only a known read-only operation can be replayed."""
 
 
 class ConsoleUnavailable(ConsoleError):
@@ -710,6 +715,26 @@ class _Quiet:
             self.forget()
         return False
 
+    def clear_output(self) -> bool:
+        """Clear only through an identified Console control. Some builds hide Cls from AX."""
+        if not self.enabled():
+            return False
+        try:
+            found = self._console()
+            if not found:
+                return False
+            window, _, output = found
+            if output.get("AXValue") == "":
+                return True
+            for button in window.get("AXChildren") or []:
+                if (isinstance(button, ax.Element) and button.get("AXRole") == "AXButton"
+                        and button.get("AXTitle") in ("Cls", "Clear", "清除", "清空", "Borrar")):
+                    button.perform("AXPress")
+                    return output.get("AXValue") == ""
+        except ax.AXError:
+            self.forget()
+        return False
+
     def park_window(self) -> bool:
         """Shrink and park a server-opened Console window at the bottom-right display corner."""
         if not self.enabled():
@@ -1196,7 +1221,7 @@ _TYPE_ERRORS = {
                 "Resolve in front for about a second: if the user is working in another app, ask "
                 "them to pause, then try again. (Or Resolve is hidden behind a full-screen app.)",
     "NOCONSOLE": "Resolve's Console window could not be opened (Workspace > Console; in Spanish "
-                 "Área de trabajo > Consola de comandos). Open a project in Resolve first; with "
+                 "Área de trabajo > Consola de comandos, in Chinese 工作区 > 控制台). Open a project first. With "
                  "Resolve's menus in another language, open the Console by hand once and leave "
                  "it open.",
     "NOFOCUS": "The Console's input did not take the keyboard focus, so Return was not pressed "
@@ -1266,6 +1291,8 @@ def _press(text: str, own_key: bool = False) -> bool:
     if state != "SENT":
         if state in ("UNSTEADY", "NOCONSOLE") and _project_manager_in_front():
             raise ConsoleError(_TYPE_ERRORS["PROJECTMANAGER"])
+        if state in ("NOCONSOLE", "UNSTEADY", "NOFOCUS"):
+            raise ConsoleInterrupted(_TYPE_ERRORS[state])
         raise ConsoleError(_TYPE_ERRORS.get(state, f"Resolve's Console could not be typed into ({state})."))
     if _hide_window() and _window.server_opened():
         _quiet.park_window()
@@ -1273,7 +1300,7 @@ def _press(text: str, own_key: bool = False) -> bool:
 
 
 # The Project Manager's window title, measured on 21.2.0 Free (macOS) in English and Spanish.
-_PROJECT_MANAGER_TITLES = ("Project Manager", "Organizador de proyectos")
+_PROJECT_MANAGER_TITLES = ("Project Manager", "Organizador de proyectos", "项目管理器")
 
 
 def _project_manager_in_front() -> bool:
@@ -1345,25 +1372,24 @@ def _ask(rid: str, code: str, timeout: float) -> str:
         reply = _send(rid, "(function()\n" + render_console_script() + "\nend)()\n" + call,
                       timeout, ignore="need")
     if reply.kind != "part":
-        raise ConsoleError("Resolve's Console lost the answer to this request; try it again.")
+        raise ConsoleInterrupted("Resolve's Console lost the answer to this request. "
+                                 "Check the current state before repeating an edit.")
     texts = [reply.text]
     for n in range(2, reply.parts + 1):
         more = _send(rid, f'__rp_console.part("{rid}", {n})', 30.0, want_part=n)
         if more.kind != "part" or more.parts != reply.parts:
-            raise ConsoleError("Resolve's Console lost the rest of a long answer (another request "
-                               "ran in between); try it again.")
+            raise ConsoleInterrupted("Resolve's Console lost the rest of a long answer. "
+                                     "Check the current state before repeating an edit.")
         texts.append(more.text)
     return "".join(texts)
 
 
-def exec_lua(code: str, timeout: float = 30.0) -> BridgeResult:
-    """Run ``code`` inside Resolve through its Console window; same result as the bridge's
-    ``exec_lua``. Raises ConsoleUnavailable when this machine cannot do it and ConsoleError
-    when the Console could not be driven or did not answer."""
+@contextmanager
+def _session(timeout: float):
+    """Serialize resets and requests, with the same window and focus restoration."""
     st = status()
     if not st.usable:
         raise ConsoleUnavailable(st.detail)
-    start = time.monotonic()
     if not _lock.acquire(timeout=timeout):
         raise BridgeBusy("Another request from this session is still running; retry shortly.")
     continuing = _front.begin()   # takes over what the request before this one still owes
@@ -1373,8 +1399,7 @@ def exec_lua(code: str, timeout: float = 30.0) -> BridgeResult:
             # One typist at a time, also across resolve-pilot sessions on this machine.
             with file_lock(bridge_dir() / "console.lock", timeout):
                 _window.before_touch()
-                rid = uuid.uuid4().hex[:12]
-                text = _ask(rid, code, timeout)
+                yield
         except LockTimeout:
             raise BridgeBusy(
                 "Another resolve-pilot session is typing into the Console right now; retry shortly."
@@ -1385,13 +1410,48 @@ def exec_lua(code: str, timeout: float = 30.0) -> BridgeResult:
             _window.end(front_holding=holding)
         finally:
             _lock.release()
+
+
+def reset_console(timeout: float = 30.0, *, clear: bool = True) -> dict:
+    """Reopen through the usual localized menus, then verify a fresh Lua response."""
+    with _session(timeout):
+        if not _quiet.close_window():
+            _front.forward()
+            running = _running_resolve()
+            if not running:
+                raise ConsoleUnavailable("DaVinci Resolve is not running.")
+            _activate(running[0])
+            if not _close_window():
+                raise ConsoleUnavailable("Could not close Resolve's Console. Check Automation permission.")
+        # The normal request path opens the window if needed, including via System Events.
+        opened = _quiet.open_window(park=_hide_window() and _window.server_opened())
+        cleared = bool(clear and opened and _quiet.clear_output())
+        rid = uuid.uuid4().hex[:12]
+        try:
+            answer = json.loads(_ask(rid, "return 1", min(10.0, timeout)))
+        except ValueError:
+            answer = None
+        if (not isinstance(answer, dict) or answer.get("id") != rid
+                or not answer.get("ok") or answer.get("result") != 1):
+            raise ConsoleUnavailable("Console reopened, but Lua did not respond. Choose Lua and retry.")
+    return {"ok": True, "reopened": True, "cleared": cleared, "language": "Lua"}
+
+
+def exec_lua(code: str, timeout: float = 30.0) -> BridgeResult:
+    """Run ``code`` inside Resolve through its Console window; same result as the bridge's
+    ``exec_lua``. Raises ConsoleUnavailable when this machine cannot do it and ConsoleError
+    when the Console could not be driven or did not answer."""
+    start = time.monotonic()
+    with _session(timeout):
+        rid = uuid.uuid4().hex[:12]
+        text = _ask(rid, code, timeout)
     try:
         payload = json.loads(text)
     except ValueError:
         payload = None
     if not isinstance(payload, dict) or payload.get("id") != rid:
-        raise ConsoleError("Resolve's Console answered with something that is not this request's "
-                           "result; try it again.")
+        raise ConsoleInterrupted("Resolve's Console returned a different reply. "
+                                 "Check the current state before repeating an edit.")
     return BridgeResult(
         ok=bool(payload.get("ok")),
         result=payload.get("result"),

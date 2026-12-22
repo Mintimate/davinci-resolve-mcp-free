@@ -161,11 +161,14 @@ _SNIPPET_SAMPLES = {
     "insert_fusion_template": {"template_name": "Text+", "kind": "title", "start_seconds": 0},
     "add_title": {"text": "Hi", "start_seconds": 1, "duration_seconds": 7, "position": (0.5, 0.2),
                   "color": (1, 1, 0), "size": 0.1, "font": "Open Sans"},
+    "duplicate_title": {"track": 2, "index": 0, "at_seconds": 10.0, "to_track": 3},
     "import_media": {"paths": ["/x.mov"], "bin": "B-roll/Day 1"},
     "append_clips": {"clips": [{"path": "/x.mov", "duration_seconds": 2, "track": 2, "record_seconds": 1},
                                {"media_pool_id": "id", "media": "audio"}],
                      "new_timeline": "Cut", "new_timeline_fps": 25},
     "remove_clips": {"indices": [0, 2], "names": ["a", "b"], "ripple": True},
+    "move_clips": {"indices": [0], "by_seconds": 2.0, "confirm": False},
+    "ripple_shift": {"from_seconds": 1.0, "by_seconds": 2.0, "tracks": ["V1"], "confirm": False},
     "set_clip_properties": {"indices": [0], "properties": {"Scaling": "fill", "Pan": -200.0,
                                                            "FlipX": True}, "enabled": False},
     "set_tracks": {"changes": [{"track_type": "video", "index": 1, "name": "A", "locked": True}],
@@ -454,6 +457,7 @@ def test_bridge_works_without_io_os_execute_package_or_debug(live_bridge, tmp_pa
 
 def test_install_gives_a_console_line_and_flags_older_bridge_scripts(tmp_path, monkeypatch):
     from resolve_pilot import mcp_server
+    monkeypatch.setattr(mcp_server, "_resolve_app", lambda: ("20.3.2", False, False))
     folder = bridge.scripts_menu_dir()
     assert str(folder).startswith(str(tmp_path))  # the autouse fixture keeps tests out of Resolve
     folder.mkdir(parents=True)
@@ -1143,3 +1147,44 @@ def test_a_reply_windows_will_not_let_the_bridge_rename_still_arrives(tmp_path):
         assert not (bridge.bridge_dir() / "response.json.tmp").exists()
     finally:
         stop_bridge(proc)
+
+
+@needs_luajit
+def test_render_resets_timeline_settings_and_deletes_only_completed_job(live_bridge):
+    bridge.exec_lua('''
+local p = mock.project
+p.render_jobs = {"other-job"}
+p.GetCurrentRenderFormatAndCodec = function() return {format="mov", codec="H264"} end
+p.GetRenderJobStatus = function(self, id) return {JobStatus="Complete"} end
+p.DeleteRenderJob = function(self, id)
+  for i, j in ipairs(self.render_jobs) do if j == id then table.remove(self.render_jobs, i); return true end end
+  return false
+end
+''')
+    result = bridge.exec_lua(lua.snippet_render_current_timeline(
+        width=640, height=360, start=True, cleanup_after_render=True)).result
+    assert result['ok'] and result['job_deleted']
+    assert result['reset']['width'] == 1920 and result['reset']['height'] == 1080
+    assert result['reset']['format_ok']
+    remaining = bridge.exec_lua('return mock.project.render_jobs').result
+    assert remaining == ['other-job']
+
+
+def test_cleanup_requires_started_render():
+    with pytest.raises(ValueError, match="requires start"):
+        lua.snippet_render_current_timeline(cleanup_after_render=True)
+
+
+@needs_luajit
+def test_failed_render_keeps_job_and_unknown_preset_leaves_settings_alone(live_bridge):
+    bridge.exec_lua("""
+      local p = mock.project
+      p.GetRenderJobStatus = function() return {JobStatus="Failed"} end
+      p.DeleteRenderJob = function() error("should not delete failed jobs") end
+    """)
+    bad = bridge.exec_lua(lua.snippet_render_current_timeline(preset="Nope")).result
+    assert not bad["ok"] and "reset" not in bad
+    result = bridge.exec_lua(lua.snippet_render_current_timeline(
+        start=True, cleanup_after_render=True)).result
+    assert not result["ok"] and not result["rendering"] and not result["job_deleted"]
+    assert bridge.exec_lua("return #mock.project.render_jobs").result == 1

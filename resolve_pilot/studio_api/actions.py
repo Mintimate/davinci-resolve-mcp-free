@@ -128,16 +128,8 @@ def queue_render_job(
     custom_name: str | None = None,
 ) -> str | None:
     """Queue one render job for the current timeline. Returns job id or None."""
-    import os
-    p = _current_project()
-    if not p.LoadRenderPreset(preset):
-        return None
-    settings: dict[str, Any] = {"TargetDir": os.path.expanduser(target_dir)}
-    if custom_name:
-        settings["CustomName"] = custom_name
-    if not p.SetRenderSettings(settings):
-        return None
-    return p.AddRenderJob()
+    result = render_current_timeline(preset, target_dir, custom_name, start=False)
+    return result.get("job_id") if result.get("ok") else None
 
 
 def project_summary() -> dict[str, Any]:
@@ -326,24 +318,70 @@ def import_timeline(path: str, timeline_name: str | None = None,
 
 
 def render_current_timeline(preset: str = "H.264 Master", target_dir: str = "~/Desktop/Renders",
-                            custom_name: str | None = None, start: bool = False) -> dict[str, Any]:
+                            custom_name: str | None = None, start: bool = False,
+                            cleanup_after_render: bool = False) -> dict[str, Any]:
     import os
+    import time
+    if cleanup_after_render and not start:
+        raise ValueError("cleanup_after_render requires start=true")
     p = _current_project()
     tl = _current_timeline()
-    if not p.LoadRenderPreset(preset):
+    prior = _call(p, "GetCurrentRenderFormatAndCodec")
+    if preset and not p.LoadRenderPreset(preset):
         return {"ok": False, "error": f"Unknown render preset: {preset}",
                 "available_presets": list(p.GetRenderPresetList() or [])}
-    settings: dict[str, Any] = {"TargetDir": os.path.expanduser(target_dir)}
-    if custom_name:
-        settings["CustomName"] = custom_name
-    if not p.SetRenderSettings(settings):
-        return {"ok": False, "error": "Resolve refused these render settings (check the size for this codec)."}
-    job = p.AddRenderJob()
-    if not job:
-        return {"ok": False, "error": "AddRenderJob failed. Check the Deliver page."}
-    if start:
-        p.StartRendering(job)
-    return {"ok": True, "job_id": job, "timeline": tl.GetName(), "preset": preset, "rendering": start}
+    result: dict[str, Any] = {"ok": False}
+    try:
+        settings: dict[str, Any] = {"TargetDir": os.path.expanduser(target_dir)}
+        if custom_name:
+            settings["CustomName"] = custom_name
+        if not p.SetRenderSettings(settings):
+            result["error"] = "Resolve refused these render settings."
+            return result
+        job = p.AddRenderJob()
+        if not job:
+            result["error"] = "AddRenderJob failed. Check the Deliver page."
+            return result
+        result.update(ok=True, job_id=job, timeline=tl.GetName(), preset=preset, rendering=start)
+        if start and not p.StartRendering(job):
+            result.update(ok=False, rendering=False, error="Resolve did not start the render. Its job was kept.")
+        elif cleanup_after_render:
+            deadline = time.monotonic() + 600
+            while time.monotonic() < deadline:
+                status = p.GetRenderJobStatus(job) or {}
+                state = status.get("JobStatus")
+                if state in ("Complete", "Failed", "Cancelled"):
+                    deleted = state == "Complete" and bool(_call(p, "DeleteRenderJob", job))
+                    result.update(render_status=state, rendering=False, job_deleted=deleted)
+                    if not deleted:
+                        result.update(ok=False, error=f"Job status {state}. Its job was kept in the queue.")
+                    break
+                time.sleep(0.25)
+            else:
+                result.update(ok=False, error="Render did not finish; its job was kept in the queue.")
+        return result
+    finally:
+        def setting(key):
+            return _numeric(_call(tl, "GetSetting", key) or _call(p, "GetSetting", key))
+
+        w, h = setting("timelineResolutionWidth"), setting("timelineResolutionHeight")
+        fps = setting("timelineFrameRate")
+        reset = {}
+        if w and h:
+            reset.update(FormatWidth=int(w), FormatHeight=int(h))
+        if fps:
+            reset["FrameRate"] = fps
+        report: dict[str, Any] = {"width": reset.get("FormatWidth"), "height": reset.get("FormatHeight"),
+                                  "frame_rate": fps,
+                                  "settings_ok": bool(reset and _call(p, "SetRenderSettings", reset))}
+        if isinstance(prior, dict) and prior.get("format") and prior.get("codec"):
+            report.update(format=prior["format"], codec=prior["codec"], format_ok=bool(
+                _call(p, "SetCurrentRenderFormatAndCodec", prior["format"], prior["codec"])))
+        else:
+            report["format_warning"] = "Previous format and codec could not be read; check Deliver."
+        if not w or not h:
+            report["warning"] = "Timeline resolution unavailable; check Deliver."
+        result["reset"] = report
 
 
 def open_page(page: str) -> dict[str, Any]:
@@ -583,10 +621,12 @@ def _describe_item(it, start: int, fps: float) -> dict[str, Any]:
 
 
 def append_clips(clips: list[dict], timeline: str | None = None, new_timeline: str | None = None,
-                 new_timeline_fps: float | None = None) -> dict[str, Any]:
+                 new_timeline_fps: float | None = None, close_gaps: bool = False) -> dict[str, Any]:
     """Twin of snippet_append_clips (clips already normalized by normalize_clips)."""
     project = _current_project()
     mp = project.GetMediaPool()
+
+    previous: dict[tuple[str, int], tuple[int, int]] = {}
 
     def find_timeline(name):
         for i in range(1, int(project.GetTimelineCount() or 0) + 1):
@@ -694,8 +734,16 @@ def append_clips(clips: list[dict], timeline: str | None = None, new_timeline: s
                     info["mediaType"] = 2
                 if c.get("track"):
                     info["trackIndex"] = c["track"]
+                track = c.get("track") or 1
+                key = (c["media"], track)
                 if c.get("record_seconds") is not None:
                     info["recordFrame"] = start + int(c["record_seconds"] * fps + 0.5)
+                    if close_gaps and key in previous and info["recordFrame"] == previous[key][0]:
+                        info["recordFrame"] = previous[key][1]
+                else:
+                    ends = [item.GetEnd() for kind in kinds
+                            for item in (tl.GetItemListInTrack(kind, track) or [])]
+                    info["recordFrame"] = max([start, *ends])
                 expected = int((en - s) / sfps * fps + 0.5)
                 row["requested"] = _strip_none({
                     "source_start_frame": s, "source_end_frame": en, "source_fps": sfps,
@@ -716,6 +764,9 @@ def append_clips(clips: list[dict], timeline: str | None = None, new_timeline: s
                             warnings.append(f"{where} starts at frame {d['start_frame']}, asked for {info['recordFrame']}")
                         if c.get("track") and d.get("track_index") and d["track_index"] != c["track"]:
                             warnings.append(f"{where} landed on track {d['track_index']}, asked for {c['track']}")
+                    requested_start = (start + int(c["record_seconds"] * fps + 0.5)
+                                       if c.get("record_seconds") is not None else info["recordFrame"])
+                    previous[key] = (requested_start + expected, max(it.GetEnd() for it in got))
                     row["ok"] = True
         if err:
             row["error"] = err

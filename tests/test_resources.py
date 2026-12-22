@@ -154,6 +154,9 @@ def test_tools_without_a_studio_path_do_not_claim_studio():
     assert tools["add_title"]["channels"] == ["bridge", "console", "manual"]
     assert tools["insert_fusion_template"]["channels"] == ["bridge", "console", "manual"]
     assert tools["inspect_fusion"]["channels"] == ["bridge", "console", "manual"]
+    for tool in ("duplicate_title", "move_clips", "ripple_shift"):
+        assert tools[tool]["channels"] == ["bridge", "console", "manual"]
+    assert tools["reset_console"]["channels"] == ["macos_ui"]
     assert tools["checkpoint"]["channels"] == ["bridge", "console", "manual"]
     assert traps.hints_for_lua('tl:InsertFusionTitleIntoTimeline("Text+")')[0].startswith(
         "Known trap (fusion-title-insert-edit)")
@@ -169,6 +172,10 @@ def test_every_tool_that_needs_resolve_is_in_the_live_ledger():
     assert tools["run_lua"]["verified_live"]["resolve"] == "20.3 Free"
     # What was also run through the Console window on 21.2 is listed with the same tools.
     assert set(verified.LIVE_CONSOLE) <= set(verified.LIVE)
+    checked = {name for name, info in tools.items()
+               if any(a["resolve"] == "21.2.2 Free" and a["channel"] == "console"
+                      for a in (info["verified_live"] or {}).get("also", []))}
+    assert checked == {"resolve_pilot_status", "setup_bridge", "get_resolve_state", "manage_timelines"}
     also = tools["run_lua"]["verified_live"]["also"]
     assert [(a["resolve"], a["channel"]) for a in also] == [("21.2.0 Free", "console")]
     assert "also" not in tools["screenshot_resolve"]["verified_live"]

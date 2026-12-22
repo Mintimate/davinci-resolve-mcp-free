@@ -14,13 +14,13 @@
 | **UI automation** (macOS) | Page switching, menu items, Magic Mask & other AI tools via the Accessibility API; screenshots of the Resolve window | ✅ | ✅ |
 | **Python scripting API** | Direct DaVinciResolveScript control | ❌ | ✅ |
 
-Every Resolve action picks the best channel by itself — Studio API, then the live bridge, then paste-able Lua — and tells the agent which one it used.
+Resolve actions select the Studio API, the live file bridge, the macOS Console on newer Free builds, or Lua for manual use. Each action reports its channel.
 
 If you only have the free Blackmagic download — this is for you.
 
 ## Installation
 
-**Mintimate fork** — This branch combines [native Fusion template placement](#native-fusion-templates) and [read-only inspection](#inspect-a-fusion-title-or-composition). Install [from source](#install-this-fork) and point your MCP client at the checkout's `resolve-pilot` executable. Keep the default `full` tool list to see both tools.
+**Mintimate fork** — This branch includes [Resolve Free 21.1.2+ Console support](#resolve-free-2112-on-macos-console-channel), [native Fusion template placement](#native-fusion-templates) and [read-only inspection](#inspect-a-fusion-title-or-composition). Install [from source](#install-this-fork) and point your MCP client at the checkout's `resolve-pilot` executable. Use the default `full` tool list for `reset_console` and the Fusion tools.
 
 ### Install the upstream release
 
@@ -46,7 +46,7 @@ pip install -e ".[transcribe,ui]"  # Apple Silicon
 Requirements that should already be on the machine:
 - Python 3.11+
 - `ffmpeg` + `ffprobe` (`brew install ffmpeg` · `winget install ffmpeg` · `apt install ffmpeg`)
-- DaVinci Resolve (Free or Studio). The download from blackmagicdesign.com is what most of this was measured on. The Mac App Store build (20.3.2 Free measured) runs the bridge too, but sandboxed: its Workspace > Scripts lists only scripts inside its own container, so start the bridge from Workspace > Console with the `dofile(...)` line `setup_bridge` gives (`console_command`).
+- DaVinci Resolve (Free or Studio). The download from blackmagicdesign.com is what most of this was measured on. On the Mac App Store build of 20.3.2 Free, run the `console_command` from `setup_bridge` in Workspace › Console. On 21.1.2+ Free, use the Console channel directly.
 - macOS 12+ for the UI-automation tools; everything else also runs on Windows and Linux.
 
 ## Connecting your agent
@@ -66,7 +66,7 @@ Point your MCP client at the absolute path to `resolve-pilot` in that environmen
 }
 ```
 
-`env` is optional. To list 15 tools instead of 60, set `RESOLVE_PILOT_TOOLSET` to `core` (omit it, or set `full`, for every tool). Claude Desktop's JSON has no comments, so add the key only if you want it.
+`env` is optional. To list 15 tools instead of 68, set `RESOLVE_PILOT_TOOLSET` to `core` (omit it, or set `full`, for every tool). Claude Desktop's JSON has no comments, so add the key only if you want it.
 
 **Claude Code** — register via the CLI (or put [`examples/claude_code_mcp.json`](examples/claude_code_mcp.json) at `.mcp.json` in a project):
 
@@ -74,7 +74,7 @@ Point your MCP client at the absolute path to `resolve-pilot` in that environmen
 claude mcp add resolve-pilot -s user -- /path/to/davinci-resolve-mcp-free/.venv/bin/resolve-pilot
 ```
 
-`.mcp.json` accepts `env`. Optional: `"RESOLVE_PILOT_TOOLSET": "core"` (15 tools). Omit it for `full` (all 60). The JSON file has no comments, so add the key only if you want it.
+`.mcp.json` accepts `env`. Optional: `"RESOLVE_PILOT_TOOLSET": "core"` (15 tools). Omit it for `full` (all 68). The JSON file has no comments, so add the key only if you want it.
 
 **Codex CLI** — register via `codex mcp add`:
 
@@ -91,7 +91,7 @@ startup_timeout_sec = 30
 tool_timeout_sec = 300
 
 [mcp_servers.resolve-pilot.env]
-# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 60).
+# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 68).
 # RESOLVE_PILOT_TOOLSET = "core"
 ```
 
@@ -109,7 +109,7 @@ tool_timeout_sec = 300
 }
 ```
 
-`env` is optional. Gemini's settings file is strict JSON: add `"RESOLVE_PILOT_TOOLSET": "core"` only if you want the 15-tool list. Omit it for `full` (all 60).
+`env` is optional. Gemini's settings file is strict JSON: add `"RESOLVE_PILOT_TOOLSET": "core"` only if you want the 15-tool list. Omit it for `full` (all 68).
 
 **Antigravity** — register via `agy mcp add`:
 
@@ -131,7 +131,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 60). The config is strict JSON, so there is no comment to uncomment.
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 68). The config is strict JSON, so there is no comment to uncomment.
 
 **Cursor** — merge into `~/.cursor/mcp.json` (global) or `<workspace>/.cursor/mcp.json` (project; see [`examples/cursor_mcp.json`](examples/cursor_mcp.json)):
 
@@ -146,7 +146,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 60).
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 68).
 
 **VS Code (GitHub Copilot agent mode)** — add `.vscode/mcp.json` to your workspace (see [`examples/vscode_mcp.json`](examples/vscode_mcp.json), or register globally with `code --add-mcp`):
 
@@ -157,7 +157,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
       "type": "stdio",
       "command": "/path/to/davinci-resolve-mcp-free/.venv/bin/resolve-pilot",
       "env": {
-        // Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 60).
+        // Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 68).
         // "RESOLVE_PILOT_TOOLSET": "core"
       }
     }
@@ -178,7 +178,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 60).
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 68).
 
 **Grok CLI** — register via `grok mcp add` (check connectivity with `grok mcp doctor resolve-pilot`):
 
@@ -195,7 +195,7 @@ args = []
 enabled = true
 
 [mcp_servers.resolve-pilot.env]
-# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 60).
+# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 68).
 # RESOLVE_PILOT_TOOLSET = "core"
 ```
 
@@ -209,9 +209,13 @@ Local Whisper transcription, preview rendering, scene/quality analysis on long r
 - **Claude Code**: set `MCP_TOOL_TIMEOUT=300000` (milliseconds; default `60000`) and optionally `MCP_TIMEOUT=30000` in your shell or under `"env"` in `~/.claude/settings.json`.
 - **Gemini CLI** (`~/.gemini/settings.json`): set `"timeout": 300000` (milliseconds) inside `"mcpServers.resolve-pilot"`.
 - **Antigravity** (`mcp_config.json`): set `"timeoutSeconds": 300` (default `180` s per tool call, `300` s to connect; `-1` disables timeouts).
-- **Clients without a per-server timeout key** (such as VS Code `.vscode/mcp.json`, Cursor, Windsurf, Claude Desktop, and Grok CLI): long tools answer within about 45 s by default. `transcribe_audio`, `scan_folder(transcribe=true)`, `render_preview`, `detect_scenes`, `scene_frames`, `detect_beats`, `analyze_quality`, `plan_from_scenes`, `add_quality_markers`, `thumbnail_candidates`, `mix_audio`, `make_overlay`, and `animate_clip` keep working in the background and return `status: "running"` with a `job_id`; call again with the same arguments to collect the result (finished ffmpeg analyses are cached per file; `refresh=true` runs them again). `render_status` polls at most 45 s per call. Pass a shorter `wait_seconds` (e.g. `25`–`30`) if your client cuts off earlier.
+- **Clients without a per-server timeout key** (such as VS Code `.vscode/mcp.json`, Cursor, Windsurf, Claude Desktop, and Grok CLI): long tools answer within about 45 s by default. `transcribe_audio`, `scan_folder(transcribe=true)`, `render_preview`, `detect_scenes`, `scene_frames`, `detect_beats`, `analyze_quality`, `plan_from_scenes`, `add_quality_markers`, `thumbnail_candidates`, `mix_audio`, `measure_loudness`, `prepare_dialogue_audio`, `prepare_music_audio`, `create_blurred_background`, `make_overlay`, and `animate_clip` keep working in the background and return `status: "running"` with a `job_id`; call again with the same arguments to collect the result (finished ffmpeg analyses are cached per file; `refresh=true` runs them again). `render_status` polls at most 45 s per call. Pass a shorter `wait_seconds` (e.g. `25`–`30`) if your client cuts off earlier.
 
-## Live control in Resolve Free (one click per session)
+## Live control in Resolve Free
+
+**Resolve Free 21.1.2 and later** uses the [Console channel on macOS](#resolve-free-2112-on-macos-console-channel). On Windows and Linux, paste the returned Lua in Workspace › Console or import FCPXML.
+
+### File bridge on earlier releases
 
 Ask your agent to *"set up the Resolve bridge"*. It installs a small Lua script into Resolve's Scripts menu. Then, in Resolve:
 
@@ -225,10 +229,17 @@ Ask your agent to *"set up the Resolve bridge"*. It installs a small Lua script 
 
 On Resolve 21.1.2+ Free, `Workspace › Scripts` does not start scripts and Console Lua cannot read or write files, so the file bridge cannot run. Instead, `resolve-pilot` uses Resolve's own `Workspace › Console` window automatically via macOS Accessibility (grant Accessibility permission to the app `resolve_pilot_status` names).
 
+1. Open a project. In Simplified Chinese, the menu is **工作区 › 控制台**. The server can open it automatically in English, Spanish or Simplified Chinese.
+2. Call `setup_bridge(action="start")`. On these builds the server skips script installation. A response with `console_ready=true` and `bridge_running=false` means the Console answered.
+3. Call `get_resolve_state()` and check that `channel` is `console` and the project name is correct. If the panel stops responding, check for dialogs and permissions before using `reset_console()`. It reopens the panel, checks the Lua reply and reports whether it could clear the output.
+4. If a read loses its window or reply, the server tries once more after reopening the Console. After an interrupted edit, inspect the timeline before repeating the request.
+
+A read-only session on **21.2.2.9 Free** from the Mac App Store confirmed automatic Console access in Simplified Chinese, the project name and an empty timeline list. See the [21.2 compatibility notes](docs/capabilities-and-limitations.md) for the scope and remaining limits.
+
 What to expect (measured on Resolve 21.2.0 Free, macOS):
 - **You can keep working in other apps:** once the Console panel is open, requests (`get_resolve_state`, `add_markers`, `run_lua`, …) run completely in the background (~9–175 ms per call). Your frontmost app keeps keyboard focus and Resolve's floating Console panel stays hidden (`onscreen = false`) while you are in another app.
 - **One brief flash when opening a closed Console:** if `Workspace › Console` is closed when the first request arrives, clicking that menu item makes Resolve itself come to the front for ~0.2–0.3 s before focus is immediately returned to your previous app (Resolve also comes forward if a modal dialog or the Project Manager blocks the Console, or if macOS drops background Return key events). The panel is kept open across later requests so Resolve does not flash forward again on subsequent turns.
-- **Console window kept out of your way:** when the server opens `Workspace › Console` itself, it immediately shrinks the floating panel to its minimum size (`66×25` px) and parks it at the bottom-right display corner (macOS clamps off-screen positions to a ~`40×24` px corner sliver when you switch into Resolve, because a layer-3 floating panel cannot be ordered behind Resolve's layer-0 main window and a minimized panel refuses input focus), then restores its normal size and closes it when the server exits. If you already had `Workspace › Console` open yourself, it is left open where you placed it and restored if a request changed its position, size, or minimized state.
+- **Optional window hiding** with `RESOLVE_PILOT_CONSOLE_WINDOW=hide`. When the server opens `Workspace › Console` itself, it immediately shrinks the floating panel to its minimum size (`66×25` px) and parks it at the bottom-right display corner (macOS clamps off-screen positions to a ~`40×24` px corner sliver when you switch into Resolve, because a layer-3 floating panel cannot be ordered behind Resolve's layer-0 main window and a minimized panel refuses input focus), then restores its normal size and closes it when the server exits. If you already had `Workspace › Console` open yourself, it is left open where you placed it and restored if a request changed its position, size, or minimized state.
 - **Configuration:** `RESOLVE_PILOT_CONSOLE_WINDOW=keep` (default) leaves a server-opened Console at full size where Resolve opened it; `RESOLVE_PILOT_CONSOLE_WINDOW=hide` shrinks and parks it out of sight (a server killed meanwhile leaves it tiny at the screen's edge: reopen Workspace › Console and resize it).
 
 ## What your agent can do
@@ -250,16 +261,23 @@ After connecting, ask your agent things like:
 
 | Group | Tools |
 |---|---|
-| Session | `resolve_pilot_status` · `get_workflow_guide` · `setup_bridge` (install, or `start`: Resolve and the bridge up as far as the machine allows) · `manage_projects` (list / open / create) |
-| Analyze | `scan_folder` (a shoot's files in recording order, transcribed in the background) · `probe_media` · `detect_scenes` · `detect_beats` · `transcribe_audio` (cached, background jobs, word timings) · `scan_speech` (pauses, fillers, repeats, retakes to cut) · `analyze_quality` (silence, black, freeze, loud/quiet) |
+| Session | `resolve_pilot_status` · `get_workflow_guide` · `setup_bridge` (install, or `start`: Resolve and the bridge up as far as the machine allows) · `reset_console` (macOS) · `manage_projects` (list / open / create) |
+| Analyze | `scan_folder` (a shoot's files in recording order, transcribed in the background) · `probe_media` · `detect_scenes` · `detect_beats` · `transcribe_audio` (cached, background jobs, word timings) · `scan_speech` (pauses, fillers, repeats, retakes to cut) · `analyze_quality` (silence, black, freeze, loud/quiet) · `measure_loudness` |
+| Prepare media | `prepare_dialogue_audio` · `prepare_music_audio` · `create_blurred_background` |
 | See | `grab_frames` · `scene_frames` · `read_video` (speech + frames) · `screenshot_resolve` (macOS) · `timeline_frames` (the edit as Resolve renders it, any OS) · `thumbnail_candidates` (each scene's sharpest, best-exposed frame) — images the agent looks at; `keep_files=true` keeps the images and returns their paths |
 | Plan | `plan_from_transcript` (cuts placed in the real pauses between words; `drop_words`, `max_pause_seconds`; `append_to` cuts several files into one plan) · `plan_from_scenes` · `create_plan` · `get_plan` · `edit_plan` |
 | Export | `export_fcpxml` · `export_srt` (a transcript's own times, or with `plan_id` captions that follow the rough cut) · `render_preview` (the plan as a small MP4 without Resolve, checked automatically: cuts in sound, level jumps, flash clips, dead stretches) · `export_chapters` (YouTube chapters from markers or a plan, kept to YouTube's rules) · `mix_audio` (speech at -14 LUFS, music ducked under it; a WAV or the video with the new sound) · `make_overlay` (an animated lower third, counter, progress bar or popping title as a ProRes 4444 .mov with alpha, laid over the edit if asked) |
-| Resolve (auto-routed) | `get_resolve_state` · `import_timeline` (with `plan_id`: the timeline is compared with the plan) · `add_markers` · `edit_markers` (list / delete / update) · `manage_timelines` (list / open / rename / duplicate) · `add_quality_markers` · `set_clip_color` · `apply_lut` (a LUT file, or the built-in `hlg-to-rec709` for pale phone HDR clips) · `grade_clips` (CDL by numbers or copy a grade, verified on the frames) · `queue_render` (preset, or format / codec / size / range) · `make_format_version` (9:16, 4:5, 1:1 copy, centre-cropped) · `render_status` · `add_subtitles` · `add_title` (animated Text+ compound) · `insert_fusion_template` (native title or generator, Resolve 21.2.1+) · `animate_clip` (zoom / pan over a clip: rendered from its source and laid over it, or Resolve's own Dynamic Zoom) · `keyframe_fusion` (keys on any number or point input of a title or Fusion clip, read back) · `checkpoint` (save / restore / .drp backup) · `open_page` |
-| Build timelines (auto-routed) | `import_media` (into bins, no duplicates) · `append_clips` (source ranges onto the current, a named or a new timeline, any track) · `remove_clips` (by index, name-checked) |
+| Resolve (auto-routed) | `get_resolve_state` · `import_timeline` (with `plan_id`: the timeline is compared with the plan) · `add_markers` · `edit_markers` (list / delete / update) · `manage_timelines` (list / open / rename / duplicate) · `add_quality_markers` · `set_clip_color` · `apply_lut` (a LUT file, or the built-in `hlg-to-rec709` for pale phone HDR clips) · `grade_clips` (CDL by numbers or copy a grade, verified on the frames) · `queue_render` (preset, or format / codec / size / range) · `make_format_version` (9:16, 4:5, 1:1 copy, centre-cropped) · `render_status` · `add_subtitles` · `add_title` (animated Text+ compound) · `duplicate_title` · `insert_fusion_template` (native title or generator, Resolve 21.2.1+) · `animate_clip` (zoom / pan over a clip: rendered from its source and laid over it, or Resolve's own Dynamic Zoom) · `keyframe_fusion` (keys on any number or point input of a title or Fusion clip, read back) · `checkpoint` (save / restore / .drp backup) · `open_page` |
+| Build timelines (auto-routed) | `import_media` (into bins, no duplicates) · `append_clips` (source ranges onto the current, a named or a new timeline, any track) · `remove_clips` (by index, name-checked) · `move_clips` · `ripple_shift` |
 | Inspector & tracks (auto-routed) | `inspect_fusion` (read nodes, inputs, connections and key ranges) · `set_clip_properties` (zoom, pan, crop, opacity, scaling, enable; read back) · `set_tracks` (add, rename, mute/hide, lock) · `export_timeline` (FCPXML, EDL, AAF, OTIO, DRT, CSV) |
 | Lua | `run_lua` (live) · `list_lua_snippets` · `render_lua_snippet` (paste) |
 | macOS UI | `send_keystroke` · `menu_pick` · `open_ai_feature` |
+
+### Moving clips and rendering
+
+`move_clips` and `ripple_shift` preview changes by default. Review `will_be_lost` before passing `confirm=true`. Resolve recreates the clips after saving a checkpoint. Grades, effects, transitions, volume settings and keyframes can be lost. For mixed frame rates, `append_clips(close_gaps=true)` uses the measured end of the preceding clip when the requested positions are adjacent.
+
+`queue_render` resets Deliver dimensions and frame rate to the timeline and reports what it restored in `reset`. Review Deliver settings before the next export. Normal queueing keeps jobs. With `start=true` and `cleanup_after_render=true`, allow a client timeout above 630 seconds. Only the job created by that call is eligible for deletion after successful completion.
 
 ### Native Fusion templates
 
@@ -291,7 +309,7 @@ Groups and macros come first. Pass an exact `fusion_tool` name from the result t
 
 ### Tool schemas and toolsets
 
-Schemas are portable (no `$ref`, `oneOf`, `anyOf`, or `const`), so Claude, Codex, Gemini, Cursor, and other MCP clients can call every tool. Optional fields are plain types. `edit_plan` operations are one object with `op` (`keep`, `remove`, `move`, `trim`, `update`, `insert`, `turn`, `set`). `RESOLVE_PILOT_TOOLSET=core` lists these 15 tools: `resolve_pilot_status`, `get_workflow_guide`, `scan_folder`, `transcribe_audio`, `scan_speech`, `grab_frames`, `plan_from_transcript`, `edit_plan`, `render_preview`, `export_fcpxml`, `export_srt`, `import_timeline`, `add_subtitles`, `setup_bridge`, `get_resolve_state`. The default `full` lists all 60. `run_lua` and `render_lua_snippet` take `args` as a JSON-object string. Set `RESOLVE_PILOT_TOOLSET` in a client's `env` where the client has one; leave it unset for `full`.
+Schemas are portable (no `$ref`, `oneOf`, `anyOf`, or `const`), so Claude, Codex, Gemini, Cursor, and other MCP clients can call every tool. Optional fields are plain types. `edit_plan` operations are one object with `op` (`keep`, `remove`, `move`, `trim`, `update`, `insert`, `turn`, `set`). `RESOLVE_PILOT_TOOLSET=core` lists these 15 tools: `resolve_pilot_status`, `get_workflow_guide`, `scan_folder`, `transcribe_audio`, `scan_speech`, `grab_frames`, `plan_from_transcript`, `edit_plan`, `render_preview`, `export_fcpxml`, `export_srt`, `import_timeline`, `add_subtitles`, `setup_bridge`, `get_resolve_state`. The default `full` lists all 68. `run_lua` and `render_lua_snippet` take `args` as a JSON-object string. Set `RESOLVE_PILOT_TOOLSET` in a client's `env` where the client has one; leave it unset for `full`.
 
 Designed for agents:
 - **Plans live on the server.** The agent gets a `plan_id` and refines the cut with small operations (`keep`, `trim`, `move`, `insert`, `set`, …) instead of re-sending a whole timeline as JSON.
@@ -345,16 +363,19 @@ The test suite runs against a mock of Resolve's API, so this table records what 
 <!-- verified-matrix:start -->
 | Tool | Reaches Resolve through | Run in real Resolve | Covered |
 |---|---|---|---|
-| `resolve_pilot_status` | bridge heartbeat, Resolve's process | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | channel switches from manual to bridge; 20.3.2 from the Mac App Store found as such<br>21.2.0: channel is console |
-| `setup_bridge` | Resolve's Scripts folder | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | install into Workspace › Scripts, status; start with the bridge already running and from a closed Resolve (the menu click: tests only); on 20.3.2 from the Mac App Store, start hands back the Console's dofile line, and that line starts the bridge<br>21.2.0: start with Resolve open: the Console answers, no bridge |
+| `resolve_pilot_status` | bridge heartbeat, Resolve's process | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | channel switches from manual to bridge; 20.3.2 from the Mac App Store found as such<br>21.2.0: channel is console<br>21.2.2: Mac App Store Free build detected, Console selected automatically |
+| `setup_bridge` | Resolve's Scripts folder or Console window | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | install into Workspace › Scripts, status; start with the bridge already running and from a closed Resolve (the menu click: tests only); on 20.3.2 from the Mac App Store, start hands back the Console's dofile line, and that line starts the bridge<br>21.2.0: start with Resolve open: the Console answers, no bridge<br>21.2.2: start opened 工作区 › 控制台 and returned 21.2.2.9 with no file bridge |
+| `reset_console` | macOS UI | not yet | reopen the Console and verify a Lua response on macOS |
 | `export_fcpxml` | a file you import | ✅ 20.3 Free, macOS (file import) | imported with import_timeline: clips, dissolves, the music bed on its own audio track; a 198-clip cut of 10 phone clips frame for frame, turned sources arriving turned and zoomed to fit |
 | `export_srt` | a file you import | ✅ 20.3 Free, macOS (file import) | non-ASCII captions |
 | `inspect_fusion` | bridge · Console window · paste Lua | ✅ 21.2.1 Free, macOS (paste Lua) | generated Lua in the Console: paged nodes, two published captions, a multiline generator label, a point and a spline connection with keys at frames 0 and 4 |
-| `get_resolve_state` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | <br>21.2.0: 198 clips with their sources; markers; background run with Finder frontmost and parked Console |
+| `get_resolve_state` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | <br>21.2.0: 198 clips with their sources; markers; background run with Finder frontmost and parked Console<br>21.2.2: Chinese project name read back from an empty project, no current timeline |
 | `import_timeline` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | FCPXML from export_fcpxml; paths with spaces, # and non-ASCII; with plan_id a 198-clip cut passes, a wrong frame rate is named<br>21.2.0: the 198-clip cut with plan_id: every clip on the plan's frames |
 | `import_media` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | bins, files already in the bin reused<br>21.2.0: two files into a new bin |
 | `append_clips` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | new timeline, exact source ranges, 23.976 into 24, audio on A2 at a record time<br>21.2.0: a new timeline from three source ranges; a requested 23.976 or 29.97 is refused and nothing is appended (whole-number 25 still applies) |
 | `remove_clips` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | ripple delete<br>21.2.0: ripple delete of one clip |
+| `move_clips` | bridge · Console window · paste Lua | not yet | preview a move, save a checkpoint, move a clip and check its properties |
+| `ripple_shift` | bridge · Console window · paste Lua | not yet | check a multi-track shift and the title and generator guard |
 | `add_markers` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | seconds and frames on a 24 fps timeline; a second marker on the same frame is skipped. 23.976 / 29.97 DF not re-run on 20.3<br>21.2.0: seconds and a Turkish note on a 23.976 timeline from FCPXML (frame 1439 is 00:00:59:23) and a 29.97 DF timeline (frame 1798 is 00:00:59;28); background run with Finder frontmost and parked Console |
 | `add_quality_markers` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | re-runs replace only their own markers<br>21.2.0: markers from a file's silent stretch |
 | `set_clip_color` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | that run found transitions being colored too; re-checked on 21.2.0 console, not on 20.3<br>21.2.0: two clips colored; the cross dissolve between them left uncolored |
@@ -373,11 +394,12 @@ The test suite runs against a mock of Resolve's API, so this table records what 
 | `make_overlay` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | a Turkish lower third placed at 1 s on a 3840x2160 24 fps timeline: size and fps taken from it, V2 added, the band sliding in over the picture with its alpha kept, gone by 4.9 s |
 | `keyframe_fusion` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | Size and Center (an XY path) keyed on a Text+ from Resolve, read back and seen growing and moving; a video clip refused |
 | `animate_clip` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | render: a 1.0x to 1.6x push in on an iPhone HLG clip (tagged -180) laid on V2 over it, upright, HLG kept, from the clip's own range; dynamic_zoom on a test clip: 1.25x to full frame |
+| `duplicate_title` | bridge · Console window · paste Lua | not yet | duplicate Text+ and compound titles on a free track above V1 |
 | `checkpoint` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | save, list, restore, .drp backup<br>21.2.0: save, list, restore, .drp backup |
 | `grade_clips` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | CDL grade, copy, reset; change measured on exported frames<br>21.2.0: saturation 0, measured on exported frames and seen |
 | `make_format_version` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | 9:16 copy of a 16:9 edit, rendered filled edge to edge<br>21.2.0: 9:16 copy |
 | `manage_projects` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | list; create a scratch project (listed once saved); open the test project again with its current timeline; wrong names<br>21.2.0: list; create an empty project; open the first one again; a wrong name |
-| `manage_timelines` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | <br>21.2.0: list, open |
+| `manage_timelines` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | <br>21.2.0: list, open<br>21.2.2: list returned zero timelines in the empty project |
 | `edit_markers` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | <br>21.2.0: list, update, delete; background run with Finder frontmost |
 | `export_chapters` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | five Turkish-named markers of one color: one 5 s after another and one 5 s before the end dropped and said; background run with Finder frontmost |
 | `timeline_frames` | Studio API · bridge · Console window | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | playhead and page put back<br>21.2.0: three positions from four pages; from Deliver the stills are taken on Edit |

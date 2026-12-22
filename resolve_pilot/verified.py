@@ -147,8 +147,21 @@ LIVE_CONSOLE: dict[str, str] = {
     "render_status": "an empty queue; a job until it is complete",
 }
 
+# Read-only session on the Mac App Store build with Simplified Chinese menus.
+LIVE_CONSOLE_21_2_2 = {
+    "resolve_pilot_status": "Mac App Store Free build detected, Console selected automatically",
+    "setup_bridge": "start opened 工作区 › 控制台 and returned 21.2.2.9 with no file bridge",
+    "get_resolve_state": "Chinese project name read back from an empty project, no current timeline",
+    "manage_timelines": "list returned zero timelines in the empty project",
+}
+_CONSOLE_CHECKS = (("21.2.0", LIVE_CONSOLE), ("21.2.2", LIVE_CONSOLE_21_2_2))
+
 # Tools that need Resolve but have not been run in it yet, with what to check.
 NOT_YET: dict[str, str] = {
+    "reset_console": "reopen the Console and verify a Lua response on macOS",
+    "move_clips": "preview a move, save a checkpoint, move a clip and check its properties",
+    "ripple_shift": "check a multi-track shift and the title and generator guard",
+    "duplicate_title": "duplicate Text+ and compound titles on a free track above V1",
     "send_keystroke": "not run on 21.2.0: System Events Apple events are denied (-1743), "
                       "so no key was sent",
     "open_ai_feature": "smart reframe and voice isolation return ok false and open no dialog "
@@ -177,8 +190,10 @@ def entry(name: str) -> dict[str, Any] | None:
     if not check:
         return None
     out = asdict(check)
-    if name in LIVE_CONSOLE:
-        out["also"] = [asdict(LiveCheck("21.2.0 Free", "macOS", "console", LIVE_CONSOLE[name]))]
+    also = [asdict(LiveCheck(f"{version} Free", "macOS", "console", checks[name]))
+            for version, checks in _CONSOLE_CHECKS if name in checks]
+    if also:
+        out["also"] = also
     return out
 
 
@@ -187,7 +202,7 @@ _CHANNEL_LABEL = {"studio": "Studio API", "bridge": "bridge", "console": "Consol
 
 # For tools that reach Resolve some other way than a channel.
 _VIA = {"resolve_pilot_status": "bridge heartbeat, Resolve's process",
-        "setup_bridge": "Resolve's Scripts folder",
+        "setup_bridge": "Resolve's Scripts folder or Console window",
         "export_fcpxml": "a file you import", "export_srt": "a file you import"}
 
 START, END = "<!-- verified-matrix:start -->", "<!-- verified-matrix:end -->"
@@ -205,9 +220,10 @@ def markdown_table(tools: dict[str, dict[str, Any]]) -> str:
         if check:
             ran = f"✅ {check.resolve}, {check.os} ({_CHANNEL_LABEL.get(check.channel, check.channel)})"
             covered = check.scope
-            if name in LIVE_CONSOLE:
-                ran += "<br>✅ 21.2.0 Free, macOS (Console window)"
-                covered += f"<br>21.2.0: {LIVE_CONSOLE[name]}"
+            for version, checks in _CONSOLE_CHECKS:
+                if name in checks:
+                    ran += f"<br>✅ {version} Free, macOS (Console window)"
+                    covered += f"<br>{version}: {checks[name]}"
         else:
             ran, covered = "not yet", NOT_YET.get(name, "")
         rows.append(f"| `{name}` | {via} | {ran} | {covered} |")

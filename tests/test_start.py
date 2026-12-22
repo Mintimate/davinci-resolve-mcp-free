@@ -284,3 +284,19 @@ def test_python_waiting_on_a_process_is_not_the_servers_time(world):
     subprocess.run([sys.executable, "-c", "import time; time.sleep(0.05)"], timeout=5, check=True)
     assert world.now == 0.0 and mcp_server.time.monotonic() == 0.0
     assert time.monotonic() > 1.0 and time.sleep is not world.sleep
+
+
+@pytest.mark.parametrize("version", ["21.2.1", "21.2.2"])
+@pytest.mark.parametrize("app_store", [True, False])
+def test_console_only_free_needs_no_writable_scripts_directory(world, monkeypatch, version, app_store):
+    world.resolve_running, world.version, world.app_store = True, version, app_store
+    _Console(monkeypatch, world)
+    monkeypatch.setattr(mcp_server.bridge, "install_script",
+                        lambda *_: pytest.fail("must not install an unusable file bridge"))
+    status = mcp_server.setup_bridge("status")
+    assert not status["bridge_can_start"] and version in status["detail"]
+    install = mcp_server.setup_bridge("install")
+    assert not install["bridge_can_start"] and "console_command" not in install
+    out = mcp_server.setup_bridge("start")
+    assert out["console_ready"] and out["channel"] == "console"
+    assert not world.clicks and "installed" not in out

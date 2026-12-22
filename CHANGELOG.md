@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Adapted [upstream PR #6](https://github.com/emircbngl/davinci-resolve-mcp-free/pull/6) by arewehuman for this fork.
+
+- On macOS, Resolve Free 21.1.2+ skips file bridge installation and can open the Console through Simplified Chinese, English or Spanish menus. `reset_console` checks the Lua response. Reads can recover once from an interrupted Console request. Edits are never replayed on a lost response.
+- `append_clips` uses the target track's end and supports `close_gaps` for adjacent ranges. `move_clips` and `ripple_shift` preview changes before a confirmed move saves a checkpoint. `duplicate_title` places a copy above V1.
+- `queue_render` reports the reset to timeline dimensions and frame rate. Optional cleanup removes only the job that completed successfully.
+- `measure_loudness`, `prepare_dialogue_audio`, `prepare_music_audio` and `create_blurred_background` run local ffmpeg jobs. The existing `mix_audio` remains available.
+
 - `insert_fusion_template` places one installed Fusion title or generator on an upper video track as a native, editable item. Requires Resolve 21.2.1+ with `DecomposeInPlace`. Existing `add_title` calls keep their compound clip behavior.
 - `inspect_fusion` reads Fusion nodes, input IDs, upstream connections and key ranges on a timeline clip. Results are paged and control values are opt-in.
 
