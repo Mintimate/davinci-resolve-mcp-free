@@ -13,6 +13,12 @@ def test_move_and_ripple_validation():
         lua.snippet_move_clips([0])
     with pytest.raises(ValueError, match="exactly one"):
         lua.snippet_move_clips([0], by_seconds=1.0, to_seconds=2.0)
+    with pytest.raises(ValueError, match="exactly one"):
+        lua.snippet_move_clips([0], by_seconds=1.0, start_seconds=2.0)
+    with pytest.raises(ValueError, match="disagree"):
+        lua.snippet_move_clips([0], track_index=2, track=1, to_track=3)
+    with pytest.raises(ValueError, match="boolean"):
+        lua.render_snippet("move_clips", dict(indices=[0], by_seconds=2, confirm="false"))
     with pytest.raises(ValueError, match="distinct"):
         lua.snippet_move_clips([0, 0], by_seconds=1.0)
     with pytest.raises(ValueError, match="non-zero"):
@@ -178,3 +184,14 @@ def test_move_converts_timeline_offset_to_source_frames(live_bridge, tmp_path):
     """)
     result = bridge.exec_lua(lua.snippet_move_clips([1], by_seconds=3, confirm=True)).result
     assert result["ok"] and bridge.exec_lua("return mock.source_start").result == 30
+
+
+@needs_luajit
+def test_legacy_request_cannot_rebuild_if_native_support_is_required(live_bridge):
+    request = dict(indices=[1], by_seconds=2, confirm=True)
+    # 21.1.1 cannot move linked clips. A newer host missing MoveItems must also stop.
+    for version, linked in (("21.1.1", True), ("21.2.2", None)):
+        bridge.exec_lua(f'mock.version = "{version}"')
+        result = bridge.exec_lua(lua.snippet_move_clips(**request, linked=linked)).result
+        assert not result["ok"] and "21.1.2" in result["error"]
+    assert bridge.exec_lua("return {rp.project():GetTimelineCount(), #rp.timeline().tracks.video[1]}").result == [1, 2]

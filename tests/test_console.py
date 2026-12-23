@@ -1603,3 +1603,27 @@ def test_registered_read_recovers_once_and_edit_never_replays(con, monkeypatch):
     with pytest.raises(mcp_server.ToolError, match="lost reply"):
         manager.get_tool("add_markers").fn(markers=[mcp_server.MarkerSpec(frame=1, name="once")])
     assert len(attempts) == 4 and con.closed == 1
+
+
+def test_move_preview_retries_but_confirmed_move_does_not(con, monkeypatch):
+    assert console.exec_lua("mock.resolve_21_2_2()").ok
+    move = mcp_server.mcp._tool_manager.get_tool("move_clips").fn
+    original = console._ask
+    attempts = []
+
+    def drop_reply(rid, code, timeout):
+        reply = original(rid, code, timeout)
+        if "resolve-pilot: move_clips" in code:
+            attempts.append(control.READ_ONLY_REQUEST.get())
+            if len(attempts) != 2:
+                raise console.ConsoleInterrupted("lost reply")
+        return reply
+
+    monkeypatch.setattr(console, "_ask", drop_reply)
+    args = dict(indices=[1], by_seconds=2, channel="console")
+    assert move(**args)["dry_run"]
+    assert attempts == [True, True] and not control.READ_ONLY_REQUEST.get()
+    with pytest.raises(mcp_server.ToolError, match="lost reply"):
+        move(**args, confirm=True)
+    assert attempts == [True, True, False] and not control.READ_ONLY_REQUEST.get()
+    assert console.exec_lua("return mock.moves").result == 1

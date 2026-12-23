@@ -20,7 +20,7 @@ If you only have the free Blackmagic download — this is for you.
 
 ## Installation
 
-**Mintimate fork** — This branch includes [Resolve Free 21.1.2+ Console support](#resolve-free-2112-on-macos-console-channel), [native Fusion template placement](#native-fusion-templates) and [read-only inspection](#inspect-a-fusion-title-or-composition). Install [from source](#install-this-fork) and point your MCP client at the checkout's `resolve-pilot` executable. Use the default `full` tool list for `reset_console` and the Fusion tools.
+**Mintimate fork** — This branch adds [Simplified Chinese Console support](#resolve-free-2112-on-macos-console-channel), audio preparation and [move previews with checkpoints](#moving-clips-and-rendering) to upstream 0.7.0. Install [from source](#install-this-fork) and point your MCP client at the checkout's `resolve-pilot` executable. Use the default `full` tool list for `reset_console` and the Fusion tools.
 
 ### Install the upstream release
 
@@ -66,7 +66,7 @@ Point your MCP client at the absolute path to `resolve-pilot` in that environmen
 }
 ```
 
-`env` is optional. To list 15 tools instead of 68, set `RESOLVE_PILOT_TOOLSET` to `core` (omit it, or set `full`, for every tool). Claude Desktop's JSON has no comments, so add the key only if you want it.
+`env` is optional. To list 15 tools instead of 72, set `RESOLVE_PILOT_TOOLSET` to `core` (omit it, or set `full`, for every tool). Claude Desktop's JSON has no comments, so add the key only if you want it.
 
 **Claude Code** — register via the CLI (or put [`examples/claude_code_mcp.json`](examples/claude_code_mcp.json) at `.mcp.json` in a project):
 
@@ -74,7 +74,7 @@ Point your MCP client at the absolute path to `resolve-pilot` in that environmen
 claude mcp add resolve-pilot -s user -- /path/to/davinci-resolve-mcp-free/.venv/bin/resolve-pilot
 ```
 
-`.mcp.json` accepts `env`. Optional: `"RESOLVE_PILOT_TOOLSET": "core"` (15 tools). Omit it for `full` (all 68). The JSON file has no comments, so add the key only if you want it.
+`.mcp.json` accepts `env`. Optional: `"RESOLVE_PILOT_TOOLSET": "core"` (15 tools). Omit it for `full` (all 72). The JSON file has no comments, so add the key only if you want it.
 
 **Codex CLI** — register via `codex mcp add`:
 
@@ -91,7 +91,7 @@ startup_timeout_sec = 30
 tool_timeout_sec = 300
 
 [mcp_servers.resolve-pilot.env]
-# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 68).
+# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 72).
 # RESOLVE_PILOT_TOOLSET = "core"
 ```
 
@@ -109,7 +109,7 @@ tool_timeout_sec = 300
 }
 ```
 
-`env` is optional. Gemini's settings file is strict JSON: add `"RESOLVE_PILOT_TOOLSET": "core"` only if you want the 15-tool list. Omit it for `full` (all 68).
+`env` is optional. Gemini's settings file is strict JSON: add `"RESOLVE_PILOT_TOOLSET": "core"` only if you want the 15-tool list. Omit it for `full` (all 72).
 
 **Antigravity** — register via `agy mcp add`:
 
@@ -131,7 +131,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 68). The config is strict JSON, so there is no comment to uncomment.
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 72). The config is strict JSON, so there is no comment to uncomment.
 
 **Cursor** — merge into `~/.cursor/mcp.json` (global) or `<workspace>/.cursor/mcp.json` (project; see [`examples/cursor_mcp.json`](examples/cursor_mcp.json)):
 
@@ -146,7 +146,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 68).
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 72).
 
 **VS Code (GitHub Copilot agent mode)** — add `.vscode/mcp.json` to your workspace (see [`examples/vscode_mcp.json`](examples/vscode_mcp.json), or register globally with `code --add-mcp`):
 
@@ -157,7 +157,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
       "type": "stdio",
       "command": "/path/to/davinci-resolve-mcp-free/.venv/bin/resolve-pilot",
       "env": {
-        // Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 68).
+        // Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 72).
         // "RESOLVE_PILOT_TOOLSET": "core"
       }
     }
@@ -178,7 +178,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 68).
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 72).
 
 **Grok CLI** — register via `grok mcp add` (check connectivity with `grok mcp doctor resolve-pilot`):
 
@@ -195,7 +195,7 @@ args = []
 enabled = true
 
 [mcp_servers.resolve-pilot.env]
-# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 68).
+# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 72).
 # RESOLVE_PILOT_TOOLSET = "core"
 ```
 
@@ -267,27 +267,41 @@ After connecting, ask your agent things like:
 | See | `grab_frames` · `scene_frames` · `read_video` (speech + frames) · `screenshot_resolve` (macOS) · `timeline_frames` (the edit as Resolve renders it, any OS) · `thumbnail_candidates` (each scene's sharpest, best-exposed frame) — images the agent looks at; `keep_files=true` keeps the images and returns their paths |
 | Plan | `plan_from_transcript` (cuts placed in the real pauses between words; `drop_words`, `max_pause_seconds`; `append_to` cuts several files into one plan) · `plan_from_scenes` · `create_plan` · `get_plan` · `edit_plan` |
 | Export | `export_fcpxml` · `export_srt` (a transcript's own times, or with `plan_id` captions that follow the rough cut) · `render_preview` (the plan as a small MP4 without Resolve, checked automatically: cuts in sound, level jumps, flash clips, dead stretches) · `export_chapters` (YouTube chapters from markers or a plan, kept to YouTube's rules) · `mix_audio` (speech at -14 LUFS, music ducked under it; a WAV or the video with the new sound) · `make_overlay` (an animated lower third, counter, progress bar or popping title as a ProRes 4444 .mov with alpha, laid over the edit if asked) |
-| Resolve (auto-routed) | `get_resolve_state` · `import_timeline` (with `plan_id`: the timeline is compared with the plan) · `add_markers` · `edit_markers` (list / delete / update) · `manage_timelines` (list / open / rename / duplicate) · `add_quality_markers` · `set_clip_color` · `apply_lut` (a LUT file, or the built-in `hlg-to-rec709` for pale phone HDR clips) · `grade_clips` (CDL by numbers or copy a grade, verified on the frames) · `queue_render` (preset, or format / codec / size / range) · `make_format_version` (9:16, 4:5, 1:1 copy, centre-cropped) · `render_status` · `add_subtitles` · `add_title` (animated Text+ compound) · `duplicate_title` · `insert_fusion_template` (native title or generator, Resolve 21.2.1+) · `animate_clip` (zoom / pan over a clip: rendered from its source and laid over it, or Resolve's own Dynamic Zoom) · `keyframe_fusion` (keys on any number or point input of a title or Fusion clip, read back) · `checkpoint` (save / restore / .drp backup) · `open_page` |
-| Build timelines (auto-routed) | `import_media` (into bins, no duplicates) · `append_clips` (source ranges onto the current, a named or a new timeline, any track) · `remove_clips` (by index, name-checked) · `move_clips` · `ripple_shift` |
-| Inspector & tracks (auto-routed) | `inspect_fusion` (read nodes, inputs, connections and key ranges) · `set_clip_properties` (zoom, pan, crop, opacity, scaling, enable; read back) · `set_tracks` (add, rename, mute/hide, lock) · `export_timeline` (FCPXML, EDL, AAF, OTIO, DRT, CSV) |
+| Resolve (auto-routed) | `get_resolve_state` · `import_timeline` (with `plan_id`: the timeline is compared with the plan) · `add_markers` · `edit_markers` (list / delete / update) · `manage_timelines` (list / open / rename / duplicate) · `add_quality_markers` · `set_clip_color` · `apply_lut` (a LUT file, or the built-in `hlg-to-rec709` for pale phone HDR clips) · `grade_clips` (CDL by numbers or copy a grade, verified on the frames) · `queue_render` (preset, or format / codec / size / range) · `make_format_version` (9:16, 4:5, 1:1 copy, centre-cropped) · `render_status` · `add_subtitles` · `add_title` (animated Text+, as a compound or with `editable=true` as one item) · `duplicate_title` · `list_fusion_templates` (the title and generator templates installed with Resolve, and which inputs hold their text) · `insert_fusion_template` (puts one on a free track as a native, editable item, Resolve 21.2.1+) · `set_fusion_inputs` (its words, size, colour or position, read back) · `animate_clip` (zoom / pan over a clip: rendered from its source and laid over it, keyed on the clip itself from Resolve 21.2.2 on, or Resolve's own Dynamic Zoom) · `keyframe_fusion` (keys on any number or point input of a title or Fusion clip, read back) · `checkpoint` (save / restore / .drp backup) · `open_page` |
+| Build timelines (auto-routed) | `import_media` (into bins, no duplicates) · `append_clips` (source ranges onto the current, a named or a new timeline, any track) · `remove_clips` (by index, name-checked) · `ripple_shift` |
+| Inspector & tracks (auto-routed) | `inspect_fusion` (read nodes, inputs, connections and key ranges) · `set_clip_properties` (zoom, pan, crop, opacity, scaling, speed, fades, enable; read back) · `set_transition` (dissolves, wipes, Fusion transitions, audio cross fades; checks for spare material) · `clip_effects` (list, add, take off) · `move_clips` (in time and between tracks; refuses to overwrite) · `set_tracks` (add, rename, mute/hide, lock) · `export_timeline` (FCPXML, EDL, AAF, OTIO, DRT, CSV) |
 | Lua | `run_lua` (live) · `list_lua_snippets` · `render_lua_snippet` (paste) |
 | macOS UI | `send_keystroke` · `menu_pick` · `open_ai_feature` |
 
 ### Moving clips and rendering
 
-`move_clips` and `ripple_shift` preview changes by default. Review `will_be_lost` before passing `confirm=true`. Resolve recreates the clips after saving a checkpoint. Grades, effects, transitions, volume settings and keyframes can be lost. For mixed frame rates, `append_clips(close_gaps=true)` uses the measured end of the preceding clip when the requested positions are adjacent.
+This fork previews `move_clips` and `ripple_shift` by default. Review the preview, then repeat the same call with `confirm=true` to save a checkpoint and apply the edit.
+
+- On Resolve 21.1.2+, `move_clips(indices=[1], track=1, start_seconds=10, to_track=2)` uses the native move. Linked audio follows by default. Inspect `occupied_by` if a move is blocked and `transitions_lost` after a move. A refused native move stops there.
+- Use `by_seconds` for a relative shift or `to_seconds` as an alias for `start_seconds`. Both use native moves when available. On older builds these two options can recreate media clips without moving linked items. Pass `linked=true` to require native support.
+- `ripple_shift` and older builds' reconstructed moves delete and re-append media. Review `will_be_lost` first. Grades, effects, transitions, volume settings and keyframes can be lost.
+
+For mixed frame rates, `append_clips(close_gaps=true)` uses the measured end of the preceding clip when the requested positions are adjacent.
 
 `queue_render` resets Deliver dimensions and frame rate to the timeline and reports what it restored in `reset`. Review Deliver settings before the next export. Normal queueing keeps jobs. With `start=true` and `cleanup_after_render=true`, allow a client timeout above 630 seconds. Only the job created by that call is eligible for deletion after successful completion.
 
 ### Native Fusion templates
 
-On Resolve 21.2.1+ use `insert_fusion_template` to place an installed Fusion title or generator on a free video track above V1. Give its exact Effects Library name. For example, on a timeline at least five seconds long:
+Three calls turn one of Resolve's own title designs into your title. `list_fusion_templates(query="lower third")` reads the installed templates (134 titles in 21.2) with the inputs that hold their text; Resolve need not be running. `insert_fusion_template` places one on a free video track above V1 (Resolve 21.2.1+), by its exact name:
 
 ```json
-{"template_name": "Text+", "kind": "title", "track": 3, "start_seconds": 2, "duration_seconds": 3}
+{"template_name": "Digital Glitch Lower Third", "kind": "title", "track": 3, "start_seconds": 2, "duration_seconds": 3}
 ```
 
-Use `kind="generator"` for a Fusion generator. Omit `track` for the lowest free enabled, unlocked track and `duration_seconds` for the template's own length. The whole range must fit within the edit. The tool inserts on a temporary timeline, appends its video and decomposes the new nest. Check `native` and the returned track and index, then look at `timeline_frames`. If `check_before_retry` is set, inspect the destination first. A retained `scratch_timeline` may still be in use.
+Its result names the `index`, `fusion_tool` and `text_inputs`, which go to `set_fusion_inputs`:
+
+```json
+{"track": 3, "index": 0, "inputs": [{"input": "Input1", "text": "Ayşe Yılmaz"}, {"input": "Input21", "text": "Guide"}]}
+```
+
+Nothing is written if one of the inputs is animated, driven by another tool or not a caption, and `previous` holds the old values.
+
+Use `kind="generator"` for a Fusion generator. Omit `track` for the lowest free enabled, unlocked track and `duration_seconds` for the template's own length. The whole range must fit within the edit. The tool inserts on a temporary timeline, appends its video and decomposes the new nest. Check `native` and the returned track and index, then look at `timeline_frames`. A failed insert is taken back: the edit, its tracks and the media pool are as before. Only if that fails too is `check_before_retry` set; then inspect the destination first, and keep the `scratch_timeline` it names.
 
 ### Inspect a Fusion title or composition
 
@@ -304,12 +318,12 @@ Groups and macros come first. Pass an exact `fusion_tool` name from the result t
 ```
 
 - Use `next_offset` as the next `offset` with the same query. If the clip has multiple compositions, choose a one-based `comp_index` from the returned list.
-- Each input reports its driver. Connected inputs can include their upstream node and output. Key ranges are in the composition's frame coordinates. A missing key count means the host did not give a usable list.
+- Each input reports its driver. Connected inputs can include their upstream node and output. Key ranges are in the composition's frames and, as `first_key_seconds` / `last_key_seconds`, in seconds from the clip's start, which is what `keyframe_fusion` takes. A missing key count means the host did not give a usable list.
 - Values are off by default. Opt in on a named node for static numbers, points and recognized short captions. Expressions and arbitrary text fields such as file paths and scripts are omitted. A static input is not necessarily editable.
 
 ### Tool schemas and toolsets
 
-Schemas are portable (no `$ref`, `oneOf`, `anyOf`, or `const`), so Claude, Codex, Gemini, Cursor, and other MCP clients can call every tool. Optional fields are plain types. `edit_plan` operations are one object with `op` (`keep`, `remove`, `move`, `trim`, `update`, `insert`, `turn`, `set`). `RESOLVE_PILOT_TOOLSET=core` lists these 15 tools: `resolve_pilot_status`, `get_workflow_guide`, `scan_folder`, `transcribe_audio`, `scan_speech`, `grab_frames`, `plan_from_transcript`, `edit_plan`, `render_preview`, `export_fcpxml`, `export_srt`, `import_timeline`, `add_subtitles`, `setup_bridge`, `get_resolve_state`. The default `full` lists all 68. `run_lua` and `render_lua_snippet` take `args` as a JSON-object string. Set `RESOLVE_PILOT_TOOLSET` in a client's `env` where the client has one; leave it unset for `full`.
+Schemas are portable (no `$ref`, `oneOf`, `anyOf`, or `const`), so Claude, Codex, Gemini, Cursor, and other MCP clients can call every tool. Optional fields are plain types. `edit_plan` operations are one object with `op` (`keep`, `remove`, `move`, `trim`, `update`, `insert`, `turn`, `set`). `RESOLVE_PILOT_TOOLSET=core` lists these 15 tools: `resolve_pilot_status`, `get_workflow_guide`, `scan_folder`, `transcribe_audio`, `scan_speech`, `grab_frames`, `plan_from_transcript`, `edit_plan`, `render_preview`, `export_fcpxml`, `export_srt`, `import_timeline`, `add_subtitles`, `setup_bridge`, `get_resolve_state`. The default `full` lists all 72. `run_lua` and `render_lua_snippet` take `args` as a JSON-object string. Set `RESOLVE_PILOT_TOOLSET` in a client's `env` where the client has one; leave it unset for `full`.
 
 Designed for agents:
 - **Plans live on the server.** The agent gets a `plan_id` and refines the cut with small operations (`keep`, `trim`, `move`, `insert`, `set`, …) instead of re-sending a whole timeline as JSON.
@@ -368,46 +382,49 @@ The test suite runs against a mock of Resolve's API, so this table records what 
 | `reset_console` | macOS UI | not yet | reopen the Console and verify a Lua response on macOS |
 | `export_fcpxml` | a file you import | ✅ 20.3 Free, macOS (file import) | imported with import_timeline: clips, dissolves, the music bed on its own audio track; a 198-clip cut of 10 phone clips frame for frame, turned sources arriving turned and zoomed to fit |
 | `export_srt` | a file you import | ✅ 20.3 Free, macOS (file import) | non-ASCII captions |
-| `inspect_fusion` | bridge · Console window · paste Lua | ✅ 21.2.1 Free, macOS (paste Lua) | generated Lua in the Console: paged nodes, two published captions, a multiline generator label, a point and a spline connection with keys at frames 0 and 4 |
+| `inspect_fusion` | bridge · Console window · paste Lua | ✅ 21.2.2 Free, macOS (Console window) | a lower third template (its group first, then what is inside), a title of add_title, a clip with a zoom of animate_clip |
 | `get_resolve_state` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | <br>21.2.0: 198 clips with their sources; markers; background run with Finder frontmost and parked Console<br>21.2.2: Chinese project name read back from an empty project, no current timeline |
-| `import_timeline` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | FCPXML from export_fcpxml; paths with spaces, # and non-ASCII; with plan_id a 198-clip cut passes, a wrong frame rate is named<br>21.2.0: the 198-clip cut with plan_id: every clip on the plan's frames |
+| `import_timeline` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | FCPXML from export_fcpxml; paths with spaces, # and non-ASCII; with plan_id a 198-clip cut passes, a wrong frame rate is named<br>21.2.0: the 198-clip cut with plan_id: every clip on the plan's frames<br>21.2.2: a 29.97 fps timeline from FCPXML |
 | `import_media` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | bins, files already in the bin reused<br>21.2.0: two files into a new bin |
-| `append_clips` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | new timeline, exact source ranges, 23.976 into 24, audio on A2 at a record time<br>21.2.0: a new timeline from three source ranges; a requested 23.976 or 29.97 is refused and nothing is appended (whole-number 25 still applies) |
+| `append_clips` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | new timeline, exact source ranges, 23.976 into 24, audio on A2 at a record time<br>21.2.0: a new timeline from three source ranges; a requested 23.976 or 29.97 is refused and nothing is appended (whole-number 25 still applies)<br>21.2.2: new timelines from source ranges, a phone clip among them |
 | `remove_clips` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | ripple delete<br>21.2.0: ripple delete of one clip |
-| `move_clips` | bridge · Console window · paste Lua | not yet | preview a move, save a checkpoint, move a clip and check its properties |
+| `move_clips` | bridge · Console window · paste Lua | ✅ 21.2.2 Free, macOS (Console window) | later, to V2 with its sound to A2, back, two clips together; an occupied place refused. Upstream native moves only. Fork preview, checkpoint and legacy re-lay tested with mocks only |
 | `ripple_shift` | bridge · Console window · paste Lua | not yet | check a multi-track shift and the title and generator guard |
 | `add_markers` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | seconds and frames on a 24 fps timeline; a second marker on the same frame is skipped. 23.976 / 29.97 DF not re-run on 20.3<br>21.2.0: seconds and a Turkish note on a 23.976 timeline from FCPXML (frame 1439 is 00:00:59:23) and a 29.97 DF timeline (frame 1798 is 00:00:59;28); background run with Finder frontmost and parked Console |
 | `add_quality_markers` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | re-runs replace only their own markers<br>21.2.0: markers from a file's silent stretch |
 | `set_clip_color` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | that run found transitions being colored too; re-checked on 21.2.0 console, not on 20.3<br>21.2.0: two clips colored; the cross dissolve between them left uncolored |
-| `set_clip_properties` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | zoom, pan, opacity, flip, scaling, clip enable; read back and checked with timeline_frames<br>21.2.0: zoom and opacity, read back and seen in a frame |
+| `set_clip_properties` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | zoom, pan, opacity, flip, scaling, clip enable; read back and checked with timeline_frames<br>21.2.0: zoom and opacity, read back and seen in a frame<br>21.2.2: speed 200, 50 and -100 %, with and without ripple; fades on picture and sound, one longer than its clip refused |
+| `set_transition` | bridge · Console window · paste Lua | ✅ 21.2.2 Free, macOS (Console window) | Cross Dissolve and Push across a cut, Dip To Color at the start, Glitch (Fusion) at the end, all seen in Deliver renders; an audio cross fade; shortened, occupied, no material, unknown name, removed |
+| `clip_effects` | bridge · Console window · paste Lua | ✅ 21.2.2 Free, macOS (Console window) | list; Gaussian Blur added to two clips and taken off one. Studio-only effects were not tried |
 | `set_tracks` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | rename, lock, add<br>21.2.0: rename, add a video track |
 | `export_timeline` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | FCPXML, EDL, OTIO, DRT, AAF, CSV<br>21.2.0: FCPXML, EDL |
 | `apply_lut` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | a LUT from outside Resolve's LUT folder, copied in; the built-in hlg-to-rec709 on 198 phone HDR clips (37-41 dB against Apple's own conversion), an SDR timeline left alone<br>21.2.0: the built-in hlg-to-rec709 on 198 clips, looked at with timeline_frames |
-| `queue_render` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | known preset queued, an unknown one lists the presets; format / codec / size / range: a 3 s 1080×1920 H.264 MP4<br>21.2.0: a 2 s H.264 MP4, rendered and probed |
+| `queue_render` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | known preset queued, an unknown one lists the presets; format / codec / size / range: a 3 s 1080×1920 H.264 MP4<br>21.2.0: a 2 s H.264 MP4, rendered and probed<br>21.2.2: seven timelines rendered to H.264 MP4 and looked at |
 | `open_page` | Studio API · bridge · Console window · paste Lua · macOS UI | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | all seven pages<br>21.2.0: color, edit, deliver, media |
-| `run_lua` | bridge · Console window | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | results and errors; `return _G` does not hang. print capture and request globals were re-checked on 21.2.0 console, not on 20.3<br>21.2.0: values, print output, Lua errors; a 370 KB answer in seven parts; two print lines captured and a request global still there on the next call; background run with Finder frontmost and parked Console |
+| `run_lua` | bridge · Console window | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | results and errors; `return _G` does not hang. print capture and request globals were re-checked on 21.2.0 console, not on 20.3<br>21.2.0: values, print output, Lua errors; a 370 KB answer in seven parts; two print lines captured and a request global still there on the next call; background run with Finder frontmost and parked Console<br>21.2.2: values, tables, errors |
 | `send_keystroke` | macOS UI | not yet | not run on 21.2.0: System Events Apple events are denied (-1743), so no key was sent |
 | `menu_pick` | macOS UI | ✅ 20.3 Free, macOS (macOS UI) | Workspace › Scripts › ResolvePilotBridge; Workspace › Console on 20.3.2 from the Mac App Store in Spanish (clicked as Área de trabajo › Consola de comandos) |
 | `add_subtitles` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | timelines starting at 0 and at 01:00:00:00; a plan's 176 captions, each within a frame of the file<br>21.2.0: a plan's 176 captions, then replaced |
-| `insert_fusion_template` | bridge · Console window · paste Lua | ✅ 21.2.1 Free, macOS (paste Lua) | generated Lua run in the Console: a title on V3 and a generator on V4, 60 frames each at 24 fps, native comps and pictures checked, occupied V3 refused |
-| `add_title` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | overlay above V1, the edit left alone<br>21.2.0: Turkish letters, seen in a frame; animation slide_up, pop and typewriter keyed in and faded out, seen frame by frame |
+| `insert_fusion_template` | bridge · Console window · paste Lua | ✅ 21.2.2 Free, macOS (Console window) | Digital Glitch, Drop In, Rise Fade, Outline Offset, Simple Two Lines, Text+, the generator 3DLogo Left Right; on a 24 and a 29.97 fps timeline, frame for frame; a wrong name leaves nothing behind |
+| `set_fusion_inputs` | bridge · Console window · paste Lua | ✅ 21.2.2 Free, macOS (Console window) | Turkish names in five templates (letter-by-letter animation kept), in a Text+ and in a title of add_title, seen in frames and in a Deliver render |
+| `add_title` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | overlay above V1, the edit left alone<br>21.2.0: Turkish letters, seen in a frame; animation slide_up, pop and typewriter keyed in and faded out, seen frame by frame<br>21.2.2: editable=true: 7 s with slide_up, 15 s with pop, 3 s with fade at 29.97 fps, its words changed afterwards, seen in frames and in a Deliver render |
 | `make_overlay` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | a Turkish lower third placed at 1 s on a 3840x2160 24 fps timeline: size and fps taken from it, V2 added, the band sliding in over the picture with its alpha kept, gone by 4.9 s |
-| `keyframe_fusion` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | Size and Center (an XY path) keyed on a Text+ from Resolve, read back and seen growing and moving; a video clip refused |
-| `animate_clip` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | render: a 1.0x to 1.6x push in on an iPhone HLG clip (tagged -180) laid on V2 over it, upright, HLG kept, from the clip's own range; dynamic_zoom on a test clip: 1.25x to full frame |
+| `keyframe_fusion` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | Size and Center (an XY path) keyed on a Text+ from Resolve, read back and seen growing and moving; a video clip refused<br>21.2.2: Size and Center of a title of add_title, keyed twice |
+| `animate_clip` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | render: a 1.0x to 1.6x push in on an iPhone HLG clip (tagged -180) laid on V2 over it, upright, HLG kept, from the clip's own range; dynamic_zoom on a test clip: 1.25x to full frame<br>21.2.2: fusion: a zoom on a test clip and on a sideways-tagged phone clip, seen in frames and in a Deliver render; changed twice, removed |
 | `duplicate_title` | bridge · Console window · paste Lua | not yet | duplicate Text+ and compound titles on a free track above V1 |
 | `checkpoint` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | save, list, restore, .drp backup<br>21.2.0: save, list, restore, .drp backup |
 | `grade_clips` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | CDL grade, copy, reset; change measured on exported frames<br>21.2.0: saturation 0, measured on exported frames and seen |
 | `make_format_version` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | 9:16 copy of a 16:9 edit, rendered filled edge to edge<br>21.2.0: 9:16 copy |
 | `manage_projects` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | list; create a scratch project (listed once saved); open the test project again with its current timeline; wrong names<br>21.2.0: list; create an empty project; open the first one again; a wrong name |
-| `manage_timelines` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | <br>21.2.0: list, open<br>21.2.2: list returned zero timelines in the empty project |
+| `manage_timelines` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | <br>21.2.0: list, open<br>21.2.2: list, open. Also listed an empty project on the Mac App Store build |
 | `edit_markers` | bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | <br>21.2.0: list, update, delete; background run with Finder frontmost |
 | `export_chapters` | bridge · Console window · paste Lua | ✅ 21.2.0 Free, macOS (Console window) | five Turkish-named markers of one color: one 5 s after another and one 5 s before the end dropped and said; background run with Finder frontmost |
-| `timeline_frames` | Studio API · bridge · Console window | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | playhead and page put back<br>21.2.0: three positions from four pages; from Deliver the stills are taken on Edit |
+| `timeline_frames` | Studio API · bridge · Console window | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | playhead and page put back<br>21.2.0: three positions from four pages; from Deliver the stills are taken on Edit<br>21.2.2: titles, templates, transitions, effects, fades and moves |
 | `render_status` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | <br>21.2.0: an empty queue; a job until it is complete |
 | `screenshot_resolve` | macOS UI | ✅ 20.3 Free, macOS (macOS UI) |  |
 | `open_ai_feature` | macOS UI | not yet | smart reframe and voice isolation return ok false and open no dialog (Studio-only); scene cut detection was not opened (-1743) |
 
-No tool has been run by the maintainers through Resolve Studio's Python API (the studio channel) or on Windows or Linux (some API behaviour in resolve://traps was measured with Python on 21.0.4). On Resolve 21.2.0 Free (macOS) the maintainers measured that the bridge cannot start (the Scripts menu starts nothing; the Console's Lua has no file access); the tools marked "Console window" were run there through the console channel, the others not yet. Users report the bridge starting from the Console on 21.1.1 Free and not on 21.1.2 Free. On Windows and Linux, Resolve Free 21.1.2+ is left with pasting Lua by hand. A Console probe on 21.2.0 Free printed, tab-separated, `nil	nil	table	nil	nil	userdata	nil	function	function	table	function	function` for type(io), type(ffi), type(bmd), type(bmd.readfile), type(bmd.writefile), type(fusion), type(require), type(load), type(loadstring), type(os), type(os.getenv) and type(bmd.getusing). fusion:LoadComp can read a .comp and nothing there can write a file, so the bridge still has no file transport on 21.1.2+ Free.
+No tool has been run by the maintainers through Resolve Studio's Python API (the studio channel) or on Windows or Linux (some API behaviour in resolve://traps was measured with Python on 21.0.4). On Resolve 21.2.0 Free (macOS) the maintainers measured that the bridge cannot start (the Scripts menu starts nothing; the Console's Lua has no file access); the tools marked "Console window" were run there or on 21.2.2 Free through the console channel, the others not yet. Users report the bridge starting from the Console on 21.1.1 Free and not on 21.1.2 Free. On Windows and Linux, Resolve Free 21.1.2+ is left with pasting Lua by hand. A Console probe on 21.2.0 Free printed, tab-separated, `nil	nil	table	nil	nil	userdata	nil	function	function	table	function	function` for type(io), type(ffi), type(bmd), type(bmd.readfile), type(bmd.writefile), type(fusion), type(require), type(load), type(loadstring), type(os), type(os.getenv) and type(bmd.getusing). fusion:LoadComp can read a .comp and nothing there can write a file, so the bridge still has no file transport on 21.1.2+ Free.
 <!-- verified-matrix:end -->
 
 Tools that don't touch Resolve (analysis, frames from files, plans) run in CI on Linux and macOS; transcription runs there only against a stand-in engine (mlx-whisper and faster-whisper are not exercised in CI). Reports from other Resolve versions, Studio, Windows and Linux are very welcome. Linux/Windows UI automation is not planned — the live bridge covers those platforms.

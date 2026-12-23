@@ -47,7 +47,8 @@ EXPECTED_TOOLS = {
     "get_resolve_state", "import_timeline", "add_markers", "add_quality_markers", "set_clip_color",
     "apply_lut", "queue_render", "render_status", "add_subtitles", "add_title", "duplicate_title", "checkpoint", "grade_clips", "make_format_version", "manage_timelines", "manage_projects", "edit_markers", "open_page", "run_lua", "list_lua_snippets", "render_lua_snippet",
     # live timeline building
-    "import_media", "append_clips", "remove_clips", "insert_fusion_template", "move_clips", "ripple_shift",
+    "import_media", "append_clips", "remove_clips", "insert_fusion_template",
+    "list_fusion_templates", "set_fusion_inputs", "set_transition", "clip_effects", "move_clips", "ripple_shift",
     # macOS UI
     "send_keystroke", "menu_pick", "open_ai_feature",
     # inspector / tracks
@@ -57,13 +58,13 @@ EXPECTED_TOOLS = {
 
 def test_server_registers_exactly_the_expected_tools():
     names = set(_annotations())
-    assert len(EXPECTED_TOOLS) == 68
+    assert len(EXPECTED_TOOLS) == 72
     assert names == EXPECTED_TOOLS, (sorted(EXPECTED_TOOLS - names), sorted(names - EXPECTED_TOOLS))
 
 
 def test_vision_tools_are_read_only_and_markers_are_not():
     ann = _annotations()
-    for name in ("inspect_fusion", "grab_frames", "scene_frames", "read_video",
+    for name in ("inspect_fusion", "list_fusion_templates", "grab_frames", "scene_frames", "read_video",
                  "screenshot_resolve", "analyze_quality"):
         assert ann[name]["readOnlyHint"] is True, name
     assert ann["add_quality_markers"]["readOnlyHint"] is False
@@ -74,6 +75,7 @@ def test_timeline_building_hints():
     assert ann["import_media"]["idempotentHint"] is True and ann["import_media"]["destructiveHint"] is False
     assert ann["append_clips"]["idempotentHint"] is False and ann["append_clips"]["destructiveHint"] is False
     assert ann["remove_clips"]["destructiveHint"] is True
+    assert ann["move_clips"]["destructiveHint"] is True
 
 
 def test_inverted_segments_are_rejected_but_zero_length_ones_are_dropped(tmp_path):
@@ -350,6 +352,8 @@ def test_advertised_schemas_carry_no_generated_titles():
     assert "title" in listed["create_plan"]["inputSchema"]["properties"]
     # A guard against bloat (generated titles, long descriptions), not a fixed size: 52 tools
     # came to 48.9k; 0.5.0's YouTube and audio tools raised it to 55k, 0.6.0's animation
-    # tools (make_overlay, animate_clip, keyframe_fusion, add_title's animation) to 62k.
-    # The 68-tool fork includes the PR #6 timeline, audio, background and reset tools.
-    assert len(_json.dumps([t["inputSchema"] for t in listed.values()])) < 68_000
+    # tools (make_overlay, animate_clip, keyframe_fusion, add_title's animation) to 62k, 0.7.0's
+    # template tools (list / insert / inspect / set) and edit tools (set_transition, clip_effects,
+    # move_clips, speed and fades) to 68k.
+    # With the seven additional fork tools the 72 schemas use about 71.5k.
+    assert len(_json.dumps([t["inputSchema"] for t in listed.values()])) < 72_000

@@ -37,6 +37,7 @@ def test_number_keys_land_eased_and_come_back(title):
     assert keys["0"]["RH"] == [span / 3, 0] and keys[str(fps)]["LH"] == [-span / 3, 0]   # ease in-out
     out = mcp_server.keyframe_fusion(index=title, input="Size", easing="linear",
                                      keys=[K(seconds=0, value=0.05), K(seconds=1, value=0.2)])
+    assert out["ok"] and len(out["keys"]) == 2 and out["mismatched"] == []   # keyed again: every key is there
     assert _spline(title, "Size")["0"]["RH"] == [span / 3, pytest.approx(0.05)]   # a third of the rise
 
 
@@ -62,6 +63,23 @@ def test_wrong_names_and_kinds_are_refused_with_what_there_is(title):
     assert out["ok"] is False and "past the end" in out["error"]
     with pytest.raises(ValueError, match="exactly one"):
         mcp_server.keyframe_fusion(index=title, input="Size", keys=[K(seconds=0)])
+
+
+def test_the_composition_can_be_chosen(title):
+    """The same rule as inspect_fusion, so both tools look at the same composition."""
+    pick = f'rp.timeline():GetItemListInTrack("video", 1)[{title + 1}]'
+    bridge.exec_lua(f"""local it = {pick}
+        local first, asked = it.comp, {{}}
+        mock.asked = asked
+        it.GetFusionCompCount = function() return 2 end
+        it.GetFusionCompNameList = function() return {{"One", "Two"}} end
+        it.GetFusionCompByIndex = function(_, i) asked[#asked + 1] = i; return first end""")
+    keys = [K(seconds=0, value=.1)]
+    out = mcp_server.keyframe_fusion(index=title, input="Size", keys=keys)
+    assert out["ok"] is False and out["compositions"][1] == {"comp_index": 2, "name": "Two"}
+    assert mcp_server.keyframe_fusion(index=title, input="Size", keys=keys, comp_index=3)["ok"] is False
+    assert mcp_server.keyframe_fusion(index=title, input="Size", keys=keys, comp_index=2)["ok"]
+    assert bridge.exec_lua("return mock.asked").result == [2]
 
 
 def test_video_clips_are_refused_and_clear_removes_the_animation(title):

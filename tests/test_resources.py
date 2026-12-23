@@ -171,13 +171,15 @@ def test_every_tool_that_needs_resolve_is_in_the_live_ledger():
         needs - set(verified.LIVE) - set(verified.NOT_YET))
     assert tools["run_lua"]["verified_live"]["resolve"] == "20.3 Free"
     # What was also run through the Console window on 21.2 is listed with the same tools.
-    assert set(verified.LIVE_CONSOLE) <= set(verified.LIVE)
+    assert set(verified.LIVE_CONSOLE) | set(verified.LIVE_21_2_2) <= set(verified.LIVE)
     checked = {name for name, info in tools.items()
                if any(a["resolve"] == "21.2.2 Free" and a["channel"] == "console"
                       for a in (info["verified_live"] or {}).get("also", []))}
-    assert checked == {"resolve_pilot_status", "setup_bridge", "get_resolve_state", "manage_timelines"}
+    assert checked == set(verified.LIVE_21_2_2)
+    assert checked >= {"resolve_pilot_status", "setup_bridge", "get_resolve_state", "manage_timelines"}
     also = tools["run_lua"]["verified_live"]["also"]
-    assert [(a["resolve"], a["channel"]) for a in also] == [("21.2.0 Free", "console")]
+    assert [(a["resolve"], a["channel"]) for a in also] == [
+        ("21.2.0 Free", "console"), ("21.2.2 Free", "console")]
     assert "also" not in tools["screenshot_resolve"]["verified_live"]
     assert tools["send_keystroke"]["verified_live"] is None
     assert tools["probe_media"]["verified_live"] is None

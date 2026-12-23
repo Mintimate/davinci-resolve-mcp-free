@@ -942,3 +942,37 @@ ffmpeg testsrc2; delete them when the animation work is done.
   HLG clip tagged -180; Dynamic Zoom; Size and Center keys on a Text+.
 - The scratch timelines and pool items of the measurements were deleted afterwards; the
   project is back to its 6 timelines and 20 pool items.
+
+# 0.7.0: installed templates, their text, and newer edit calls (2026-12-22)
+
+Approved by Emir. Resolve goes to 21.2.2 Free (he installs it); live checks run there, in
+the project "resolve-pilot-21" only. Library and preferences backed up first.
+
+- [x] Back up the project library and config.user.xml (identical copies, 2026-12-22).
+- [x] Merge #9 (insert_fusion_template) and #10 (inspect_fusion), Mintimate's authorship kept.
+- [x] #9: no scratch timeline or empty track left behind; similar names for a wrong name.
+- [x] #9: fractional rates: an emptied copy of the edit is the temporary timeline (29.97 run live).
+- [x] #10: key times in seconds too; comp_index in keyframe_fusion; no spline nodes in the
+      list; a test that proves nothing in the project changed.
+- [x] Both: ledger entries from our own run; tool counts in README and examples.
+- [x] list_fusion_templates: offline, from Templates.drfx and the user's folders, with the
+      inputs that hold the text.
+- [x] set_fusion_inputs: text, numbers, points on a title / template, read back. In Resolve a
+      group's Input1 takes text, and writing to a Follower keeps the letter animation.
+- [x] Measure on 21.2.2: Console channel, DecomposeInPlace, SetEnd, group text inputs, Fusion
+      keys on a video clip, AddTransition, SetSpeed, SetFades, AddEffect, SetPosition,
+      MoveItems, RippleDeleteSilence. What Free refuses becomes a trap, not a tool.
+- [x] Depending on that: set_transition, clip_effects, move_clips, speed and fades in
+      set_clip_properties, add_title(editable), animate_clip(mode="fusion"). No remove_silence:
+      RippleDeleteSilence deletes the whole clip on Free, so it is a trap.
+- [x] Registry, guide, CHANGELOG, full suite (also without ffmpeg), ruff.
+- [ ] Ask Emir before the push; then CI, tag, release, PyPI. Drafts to Mintimate and #6.
+
+## Review
+- 65 tools. 805 tests pass (728 and 77 skipped without ffmpeg); 77 guards were removed one at a
+  time and each turned a test red.
+- Seen in Deliver renders: templates with Turkish text, Dip To Color, Push, Glitch, Cross Dissolve,
+  a zoom keyed on a clip and on a phone clip, an editable title whose words were changed.
+- The live run found what the mock could not: two groups in one template, and a second set of keys
+  losing its first one (in 0.6.0's keyframe_fusion too). Both fixed, and the mock now does the same.
+- Not run: Studio-only effects on Free (watermark or dialog), 23.976 fps, Windows.

@@ -1,6 +1,6 @@
 ---
 name: resolve-animation
-description: Add motion to an edit — titles that fade, rise, pop or type on, a slow zoom or pan across a clip, animated lower thirds, counters and progress bars, keyframes on a title's size or position. Use for "animate this title", "Ken Burns", "zoom in slowly", "add a lower third", "make the number count up".
+description: Add motion to an edit — Resolve's own title templates with your text, titles that fade, rise, pop or type on, a slow zoom or pan across a clip, animated lower thirds, counters and progress bars, keyframes on a title's size or position. Use for "animate this title", "Ken Burns", "zoom in slowly", "add a lower third", "make the number count up".
 ---
 
 # resolve-animation
@@ -15,14 +15,22 @@ Motion made inside Resolve (titles, Fusion keyframes) and made outside it and la
 - "Count up to 2,500 km", "show a progress bar"
 - "Make this title grow / move from here to there"
 
-## What works in Resolve Free (measured on 21.2.0)
+## What works in Resolve Free (measured on 21.2.0 and 21.2.2)
 
 - Text+ keyframes reach the picture: `add_title(animation=...)` and `keyframe_fusion` use them.
-- Fusion keyframes made by script on a **video clip** read back but never render. So a clip's zoom / pan is either rendered outside (`animate_clip`, mode `render`) or Resolve's own Dynamic Zoom (mode `dynamic_zoom`, a fixed move).
+- Fusion keyframes made by script on a **video clip** render from 21.2.2 on (`animate_clip`, mode `fusion`). Before that they read back but never reach the picture: use mode `render` (drawn outside, any version) or Resolve's own Dynamic Zoom (mode `dynamic_zoom`, a fixed move).
+- The words of a title can be changed afterwards when it is one item: a template, a Text+, or `add_title(editable=true)` (21.2.1+). `add_title`'s usual compound titles open up from 21.2.2 on.
 
 ## Installed Fusion templates (Resolve 21.2.1+)
 
-Use `insert_fusion_template(template_name="Text+", kind="title", start_seconds=2, duration_seconds=3, track=3)` for a directly editable item. Use the exact installed name and `kind="generator"` for a Fusion generator. Both use the template defaults. Confirm `ok` and `native`, then call `inspect_fusion` with the returned `track` and `index`. Check `clip_id` matches before selecting a control. Inspect the first, middle and last frames for font or plugin problems. If placement is uncertain, inspect the target before retrying and keep any reported scratch timeline.
+Resolve ships over a hundred animated title designs. Pick, place, then put your words in:
+
+1. `list_fusion_templates(query="lower third")` → names, and for each the inputs that hold its text (`text_inputs`, with the sample text). `kind="generator"` for backgrounds. Works while Resolve is closed.
+2. `insert_fusion_template(template_name="Digital Glitch Lower Third", kind="title", start_seconds=2, duration_seconds=4)` → `track`, `index`, `fusion_tool`, `text_inputs`. Confirm `ok` and `native`. Use the returned track and index with `inspect_fusion` and verify the clip ID before editing. A wrong name comes back with `similar`.
+3. `set_fusion_inputs(track=2, index=0, inputs=[{"input": "Input1", "text": "Ayşe Yılmaz"}, {"input": "Input21", "text": "Rehber"}])`. Sizes and colours are numbers (`value`), positions are `point`. `refused` means nothing was written; `previous` holds the old values.
+4. `timeline_frames` at the start, middle and end: many designs are cut for short words, so check that the text fits, and look for a missing font.
+
+A failed insert takes itself back. Only when `check_before_retry` is set, inspect that track first and keep the scratch timeline it names.
 
 ## Workflow
 
@@ -30,21 +38,23 @@ Use `insert_fusion_template(template_name="Text+", kind="title", start_seconds=2
    - `fade`, `slide_up` (rises 8 % of the frame into `position`), `pop` (grows to `size` with a little overshoot), `typewriter` (letter by letter; its length follows the text).
    - It always leaves with a fade. `animation_seconds` sets both lengths (default 0.5 s); on a short title the way in and the way out share the length.
    - `animation.keys` lists the keys Resolve stored, in seconds from the title's start.
+   - `editable=true` (21.2.1+) makes it one item of any length instead of a compound clip, so `set_fusion_inputs` and `keyframe_fusion` reach it later.
 2. **Graphic made outside** — `make_overlay(kind=..., place={"start_seconds": t})`.
    - `lower_third` (text + subtitle, slides in from the left), `counter` (`start_value` → `end_value`, `prefix`, `suffix`, `decimals`), `progress_bar`, `text_pop`.
    - It is a ProRes 4444 .mov with alpha; with `place` its size and fps follow the timeline and it lands on a free track above V1. Without `place` you get the file only: `append_clips` with `track` and `record_seconds`.
    - Text is drawn with a bold system font, Turkish and other Latin letters included; for CJK pass `font_path`.
 3. **Zoom / pan on a clip** — `animate_clip(index, track=1, zoom_from=1, zoom_to=1.3, center_from=[x, y], center_to=[x, y], easing="ease_in_out")`.
    - `center` is the point of the picture kept mid-frame, origin bottom-left. The window never leaves the frame, so a centre near the edge is held back.
-   - It renders the clip's own source range (10-bit, HLG / PQ tags kept, sideways-tagged phone clips upright) and lays it on a free track over the clip. The clip stays underneath; undo with `remove_clips` on that track. Sound stays on the original clip.
+   - `mode="fusion"` (21.2.2+) keys the move on the clip itself: no extra file or track, nothing to render first, sharp at the clip's own resolution. A second call changes the move, `remove=true` takes it off. Prefer it when the version allows.
+   - `mode="render"` (the default) works on every version. It renders the clip's own source range (10-bit, HLG / PQ tags kept, sideways-tagged phone clips upright) and lays it on a free track over the clip. The clip stays underneath; undo with `remove_clips` on that track. Sound stays on the original clip.
    - `warnings` names Inspector settings of the clip (zoom, position, crop, flip) that the file leaves out.
    - `mode="dynamic_zoom"` switches Resolve's Dynamic Zoom on (`remove=true` switches it off): a fixed slow move from 1.25x out to the full frame. Its direction and ease cannot be set by script.
 4. **Keyframes on any title input** — `keyframe_fusion(index, input, keys=[{"seconds": 0, "value": 0.05}, {"seconds": 2, "value": 0.2}])`.
    - First call `inspect_fusion(index=0, track=2)` on the actual clip. Pass its exact `fusion_tool` name to inspect the inputs, using `next_offset` to page. Inspect groups before their internal Text+ nodes. Select by ID when labels repeat.
    - Confirm the same clip and one composition. Use `include_values=true` only when you need the existing value. Preserve connected, expression-driven, keyed or unknown inputs. A static control still needs the right type and range.
-   - For a Text+ added from Resolve's Effects library or a Fusion Composition sitting on the timeline. Point inputs such as `Center` take `point: [x, y]`.
+   - For a Text+, a template, an `add_title(editable=true)` title or a Fusion Composition on the timeline. Point inputs such as `Center` take `point: [x, y]`.
    - Useful inputs: `Size`, `Center`, `Opacity1`, `End` (Write On), `Angle`. A wrong name comes back with `similar` and the keyable `inputs`.
-   - Not for `add_title`'s titles (they are compound clips; give `add_title` an animation) and not for video clips.
+   - From 21.2.2 on also for `add_title`'s compound titles made of one piece, and for a video clip that has a composition. Before that both are refused.
 
 ## Example
 
