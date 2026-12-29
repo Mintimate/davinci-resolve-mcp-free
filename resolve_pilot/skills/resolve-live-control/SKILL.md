@@ -43,6 +43,10 @@ Each `import_timeline` creates a *new* timeline. To change the open one:
 - **Silence**: never call `RippleDeleteSilence`; on Free it deletes the whole clip. Cut silence in the plan (`scan_speech`, `plan_from_transcript`).
 - **Check the result**: every appended clip comes back with the items that landed (`track`, `start_seconds`, `end_seconds`, `duration_frames`) and `warnings` where Resolve did something other than asked (length off by a frame, another position or track). Then `timeline_frames` to look at it.
 
+## Frame-based assembly
+
+Use `inspect_timeline` for all-track counts, then page a single track with `get_resolve_state`. Pass a local file to `build_timeline` for offline preview or a new cut. After interruption use `verify_timeline` on the same manifest before resuming missing placements. Keep detailed reports local.
+
 ## 3. run_lua
 
 ```

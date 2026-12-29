@@ -79,11 +79,23 @@ class ConsoleError(BridgeError):
     """The Console could not be driven, or did not answer."""
 
 
+    execution = "unknown"
+
+
+class ConsoleNotSent(ConsoleError):
+    """No command was submitted. Reconnecting is safe."""
+    execution = "not_sent"
+
+
 class ConsoleInterrupted(ConsoleError):
-    """A window or reply was lost. Only a known read-only operation can be replayed."""
+    """Only a read-only request can be retried after a lost response."""
 
 
-class ConsoleUnavailable(ConsoleError):
+class ConsoleInputInterrupted(ConsoleInterrupted, ConsoleNotSent):
+    """Reconnect after losing focus before submission."""
+
+
+class ConsoleUnavailable(ConsoleNotSent):
     """This machine cannot type into Resolve's Console right now."""
 
 
@@ -1262,7 +1274,7 @@ def _press(text: str, own_key: bool = False) -> bool:
         if sent is not _BUSY:
             break
         if time.monotonic() >= deadline:
-            raise ConsoleError(
+            raise ConsoleNotSent(
                 f"DaVinci Resolve did not react for {_BUSY_SECONDS:.0f} seconds, so nothing was "
                 "typed. It is busy: a long import or render, or the request before this one "
                 "is still running. Wait, then check get_resolve_state.")
@@ -1290,10 +1302,11 @@ def _press(text: str, own_key: bool = False) -> bool:
         raise ConsoleError(f"Resolve's Console could not be typed into: {e}") from None
     if state != "SENT":
         if state in ("UNSTEADY", "NOCONSOLE") and _project_manager_in_front():
-            raise ConsoleError(_TYPE_ERRORS["PROJECTMANAGER"])
+            raise ConsoleNotSent(_TYPE_ERRORS["PROJECTMANAGER"])
         if state in ("NOCONSOLE", "UNSTEADY", "NOFOCUS"):
-            raise ConsoleInterrupted(_TYPE_ERRORS[state])
-        raise ConsoleError(_TYPE_ERRORS.get(state, f"Resolve's Console could not be typed into ({state})."))
+            raise ConsoleInputInterrupted(_TYPE_ERRORS[state])
+        error = ConsoleNotSent if state in _TYPE_ERRORS else ConsoleError
+        raise error(_TYPE_ERRORS.get(state, f"Resolve's Console could not be typed into ({state})."))
     if _hide_window() and _window.server_opened():
         _quiet.park_window()
     return False
@@ -1351,7 +1364,7 @@ def _send(rid: str, text: str, timeout: float, want_part: int = 1, ignore: str =
                     _quiet.arrived(False)
                 if again:
                     _wipe(rid)
-                    raise ConsoleError(_TYPE_ERRORS["NORETURN"])
+                    raise ConsoleNotSent(_TYPE_ERRORS["NORETURN"])
                 again, held, quietly = True, 0, False
                 _press(text, own_key=True)
                 pressed = time.monotonic()
@@ -1376,7 +1389,11 @@ def _ask(rid: str, code: str, timeout: float) -> str:
                                  "Check the current state before repeating an edit.")
     texts = [reply.text]
     for n in range(2, reply.parts + 1):
-        more = _send(rid, f'__rp_console.part("{rid}", {n})', 30.0, want_part=n)
+        try:
+            more = _send(rid, f'__rp_console.part("{rid}", {n})', 30.0, want_part=n)
+        except ConsoleNotSent as exc:
+            # Failure to request a later part says nothing about the original edit.
+            raise ConsoleInterrupted("The previous command ran but its answer is incomplete.") from exc
         if more.kind != "part" or more.parts != reply.parts:
             raise ConsoleInterrupted("Resolve's Console lost the rest of a long answer. "
                                      "Check the current state before repeating an edit.")

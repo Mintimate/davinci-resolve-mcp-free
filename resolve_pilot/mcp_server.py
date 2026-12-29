@@ -76,102 +76,18 @@ from resolve_pilot.exporters import preview as preview_export
 from resolve_pilot.exporters import srt as srt_export
 from resolve_pilot.lua_snippets import library as lua_lib
 from resolve_pilot.schema_portable import portable_schema
+from resolve_pilot import conform, rendering, snapshot
+from resolve_pilot.rendering import RenderOptions
 from resolve_pilot.transcribe import store as transcripts
 from resolve_pilot.transcribe import Segment, available_engines
-from resolve_pilot.workflows import get_workflow, list_workflows
+from resolve_pilot.workflows import get_workflow, list_workflows, guide_section
 
 INSTRUCTIONS = """\
-resolve-pilot edits video with DaVinci Resolve, including the FREE edition (which has no \
-external scripting API).
-
-Start of session: call resolve_pilot_status once. Its `channel` says how Resolve is reached:
-- studio: Resolve Studio's Python API, direct control.
-- bridge: the resolve-pilot Lua bridge running inside Resolve (works in Free). The user starts \
-it once per session; setup_bridge installs it into Workspace > Scripts.
-- console: Resolve Free 21.1.2+ cannot run the bridge. On macOS the server types each \
-action's Lua into Resolve's own Console window and reads the answer: live control as with the \
-bridge, with Resolve left in the background (it comes to the front only when its Console \
-cannot be reached otherwise, e.g. a dialog is open). Needs Accessibility permission; \
-resolve_pilot_status says which app to allow.
-- manual: nothing live. Resolve actions return `lua_code` + `instructions`; relay them to the \
-user verbatim and ask them to paste it into Workspace > Console. For hands-free control \
-setup_bridge(action='start') starts Resolve and the bridge as far as the machine allows and \
-says what is left for the user. Resolve starts with an untitled project: manage_projects \
-lists the projects and opens (or creates) the one to work in.
-Resolve actions (get_resolve_state, import_timeline, import_media, append_clips, remove_clips, \
-add_markers, add_quality_markers, add_subtitles, set_clip_color, apply_lut, queue_render, open_page, \
-set_clip_properties, set_tracks, set_transition, clip_effects, move_clips, export_timeline) choose \
-the channel automatically and report it in `channel`.
-Changing clips and tracks: set_clip_properties (zoom, pan, crop, opacity, scaling, speed, fades, \
-enable / disable; a 9:16 reframe), set_transition, clip_effects, move_clips and set_tracks (add, rename, mute / hide, lock) read every value back \
-from Resolve; trust `ok` and `mismatched`, not the request. After a visual change, look at it \
-with timeline_frames. export_timeline writes FCPXML / EDL / AAF / OTIO / DRT for other NLEs \
-or as a backup (drt) before large edits.
-Motion: add_title(animation=...) for titles that fade / rise / pop / type on, make_overlay for \
-lower thirds, counters and progress bars with alpha, animate_clip for a zoom / pan over a clip, \
-inspect_fusion to find nodes, input IDs and existing animation before using keyframe_fusion. \
-See get_workflow_guide('animation').
-
-Seeing: grab_frames (frames at given times), scene_frames (one frame per scene) and read_video \
-(speech next to the matching frames) return images you can look at; layout="grid" packs them \
-into one cheaper contact sheet. Pass keep_files=true to keep those images on disk and get their \
-paths in `files`. analyze_quality finds silence, black, frozen and loud/quiet \
-stretches. timeline_frames shows the current timeline as Resolve renders it (grades, LUTs, \
-titles, transitions) on any OS; use it to verify edits. On macOS screenshot_resolve shows \
-Resolve's own window.
-
-Editing loop:
-1. Analyze: probe_media (a whole folder: scan_folder, in recording order, with transcripts), \
-then detect_scenes / detect_beats / transcribe_audio (cached; returns \
-numbered segments). Look before choosing shots: scene_frames, read_video, grab_frames.
-2. Draft: plan_from_transcript (pick segment_indices; for talking footage run scan_speech \
-first and pass its fillers / repeats as drop_words, cuts land in real pauses between words; \
-append_to adds the next file to the same plan), \
-plan_from_scenes, or create_plan (any sources, optional music bed). Plans are stored server-side; you get a plan_id.
-3. Refine with edit_plan operations (keep/remove/move/trim/update/insert/set) instead of \
-resending the plan. Every plan response lists `errors` and `warnings`; resolve them.
-4. render_preview(plan_id): the plan as a small MP4 without Resolve, plus `issues` (flash \
-clips, cuts in sound, level jumps, silence, black or frozen picture, captions too fast). Its \
-times are timeline times: look with grab_frames(path, ...), fix with edit_plan, render again. \
-Give `path` to the user to watch.
-5. export_fcpxml(plan_id), then import_timeline(path, plan_id=...) when live (its \
-`plan_check` says whether the timeline Resolve built is the plan: do not go on past \
-`ok: false`), or tell the user File > Import > Timeline.
-6. Verify with get_resolve_state(include_clips=true) and timeline_frames (look at the result), \
-and iterate. When live, change the open timeline directly instead of re-importing (each import \
-makes a new timeline): append_clips adds source ranges (source seconds; a B-roll shot on track 2 \
-at record_seconds; new_timeline creates one), import_media fills bins, remove_clips deletes by \
-index from get_resolve_state (pass names; ask first). Read their `warnings`.
-7. After queue_render(start=true), render_status(wait_seconds=...) says when it is done.
-
-Subtitles: transcribe_audio, then add_subtitles(transcript_id=...) puts them on the timeline's \
-subtitle track (or export_srt for a file). For a rough cut pass plan_id instead \
-(add_subtitles(plan_id=...) / export_srt(plan_id=...)): the captions follow the cut. \
-Never append .srt files with append_clips. Before risky edits (removing clips, \
-big rebuilds) call checkpoint(action='save'); the API has no undo. Titles: \
-add_title overlays Text+ as a compound, or with editable=true as one item whose words can change \
-later. For Resolve's own title designs: list_fusion_templates, \
-insert_fusion_template, then set_fusion_inputs for the words. Direct title insertion on V1 ripples the edit. Phone HDR clips (`hdr: hlg` in scan_folder / \
-probe_media) look pale in Resolve: after the import, apply_lut(lut_path='hlg-to-rec709').
-
-Tool list: RESOLVE_PILOT_TOOLSET=core lists the talking-footage loop (about 15 tools). \
-The default full lists every tool.
-
-Conventions: times are seconds unless a parameter says frames. Marker positions can be given \
-in seconds; Resolve converts them with the timeline's real frame rate. Paths must be absolute \
-paths on the machine running this server (~ is expanded).
-Safety: run_lua executes code inside the user's Resolve. Prefer the dedicated tools. Before \
-anything destructive (deleting clips, markers or timelines, replacing grades, rendering over \
-files) ask the user and suggest saving the project first.
-Playbooks: get_workflow_guide() lists step-by-step guides (one-prompt edit of a folder of \
-clips, rough cut, subtitles, music video, \
-color grade, phone HDR, markers, live control with a Resolve Lua API cheat sheet, traps). Read the matching \
-one before a multi-step job.
-Resources (read-only, no tool call): resolve://traps (known Resolve traps and what resolve-pilot \
-does about them; read it before risky edits or run_lua code), resolve://capabilities (which tools \
-work on which channel, edition and OS), resolve://state (live project summary, or how to \
-connect), resolve://guide/{name} (the playbooks). Results and errors may name a known trap \
-(`known_traps`, "known_trap: <id>"); heed it.
+DaVinci Resolve Free / Studio. For live work check resolve_pilot_status once and verify the target.
+Manual returns unexecuted Lua. Paths are absolute, times in seconds unless marked frames.
+Confirm destructive edits, keep a backup and read back changes. After a timeout check before retrying.
+get_workflow_guide accepts task or tool names and sections. See resolve://traps for pitfalls.
+RESOLVE_PILOT_TOOLSET can be full, core or timeline.
 """
 
 mcp = _Server("resolve-pilot", instructions=INSTRUCTIONS)
@@ -199,6 +115,9 @@ DESTRUCTIVE = _hints(read_only=False, destructive=True)
 
 def _explain(e: BaseException) -> str:
     """Turn an exception into a message the agent can act on."""
+    if isinstance(e, console.ConsoleError):
+        hint = " Check the affected timeline or job before resending." if e.execution == "unknown" else ""
+        return f"[execution={e.execution}] {e}{hint}"
     if isinstance(e, FileNotFoundError):
         return (f"File not found: {e.filename or e}. Use an absolute path that exists on the "
                 "machine running resolve-pilot (~ is expanded).")
@@ -339,7 +258,10 @@ def _compact_registered(name: str) -> None:
     if name == "set_clip_properties" and "properties" in schema.get("properties", {}):
         schema["properties"]["properties"] = _inspector_properties_schema(description)
     registered.parameters = schema
-    registered.description = inspect.cleandoc(registered.description or "")
+    # Clients may attach server instructions to every tool. Keep the catalogue
+    # to the lead paragraph. get_workflow_guide also accepts an exact tool name.
+    doc = inspect.cleandoc(registered.description or "")
+    registered.description = " ".join(doc.partition("\n\n")[0].splitlines())
     _accept_explicit_null(getattr(registered, "fn_metadata", None))
 
 
@@ -368,27 +290,30 @@ CORE_TOOLS: tuple[str, ...] = (
 )
 
 
+TIMELINE_TOOLS = (
+    "resolve_pilot_status", "get_workflow_guide", "get_resolve_state", "inspect_timeline",
+    "manage_projects", "manage_timelines", "checkpoint", "build_timeline", "verify_timeline",
+    "import_media", "append_clips", "set_tracks", "set_clip_properties", "add_markers",
+    "add_subtitles", "timeline_frames", "probe_media", "grab_frames", "render_capabilities",
+    "queue_render", "start_render", "render_status", "export_timeline", "archive_project",
+)
+_TOOLSETS = {"core": CORE_TOOLS, "timeline": TIMELINE_TOOLS}
+
+
 def toolset_name() -> str:
-    """``RESOLVE_PILOT_TOOLSET`` at call time: ``full`` (default) or ``core``."""
-    raw = os.environ.get("RESOLVE_PILOT_TOOLSET", "full").strip().lower()
-    if raw in ("", "full"):
-        return "full"
-    if raw == "core":
-        return "core"
-    raise ValueError(
-        f"RESOLVE_PILOT_TOOLSET={raw!r} is not valid. Use 'full' (default, every tool) "
-        "or 'core' (the talking-footage loop)."
-    )
+    """Choose the advertised tools at request time."""
+    raw = os.environ.get("RESOLVE_PILOT_TOOLSET", "full").strip().lower() or "full"
+    if raw == "full" or raw in _TOOLSETS:
+        return raw
+    raise ValueError(f"RESOLVE_PILOT_TOOLSET={raw!r} is not valid. Use full, core or timeline.")
 
 
-def _visible_tool_names() -> set[str] | None:
-    if toolset_name() == "full":
-        return None
-    return set(CORE_TOOLS)
+def _visible_tool_names() -> tuple[str, ...] | None:
+    return _TOOLSETS.get(toolset_name())
 
 
 def _install_toolset_filter() -> None:
-    """Hide non-core tools from list_tools. Calls still resolve by name.
+    """Filter list_tools by profile. Calls still resolve by name.
 
     The protocol handler and ``mcp.list_tools`` both go through the manager,
     on mcp 1.x and 2.x. Read the env when the list is requested so a test can
@@ -403,7 +328,7 @@ def _install_toolset_filter() -> None:
             if allowed is None:
                 return listed
             by_name = {item.name: item for item in listed}
-            return [by_name[name] for name in CORE_TOOLS if name in by_name]
+            return [by_name[name] for name in allowed if name in by_name]
 
         tools = original(*args, **kwargs)
         if inspect.isawaitable(tools):
@@ -660,15 +585,18 @@ def resolve_pilot_status() -> dict[str, Any]:
 
 @tool(READ, title="Workflow guides")
 def get_workflow_guide(
-    name: Annotated[str | None, Field(description="Guide name; omit to list all guides.")] = None,
+    name: str | None = None,
+    section: str | None = None,
 ) -> dict[str, Any]:
-    """Step-by-step playbooks for multi-step jobs (rough cut, subtitles, music video, ...).
-
-    Omit `name` to list them; read the matching guide before starting a bigger task.
-    """
+    """List guides or read a tool or guide. Use section="index", a heading or a trap ID."""
     if not name:
+        if section is not None:
+            raise ValueError("Specify a guide name when asking for a section")
         return {"guides": list_workflows()}
-    return {"name": name, "guide": get_workflow(name)}
+    doc = inspect.getdoc(_TOOLS[name][0]) if name in _TOOLS else get_workflow(name)
+    if section is None:
+        return {"name": name, "guide": doc}
+    return {"name": name, **guide_section(doc or "", section)}
 
 
 @tool(WRITE_FILES, title="Set up the live bridge")
@@ -685,7 +613,7 @@ def setup_bridge(
     wait_seconds: Annotated[int, Field(ge=0, le=300, description=(
         "start: how long to wait for Resolve and the bridge to come up."))] = 45,
 ) -> dict[str, Any]:
-    """Set up the live Lua bridge that lets you control Resolve directly — in the Free edition too.
+    """Manage the Lua bridge. Check status before installing or starting it.
 
     On macOS with Resolve Free 21.1.2+ use action='start' to check the Console directly.
     Open a project first. Check console_ready even when bridge_running is false.
@@ -928,7 +856,7 @@ def probe_media(path: str) -> dict[str, Any]:
 
 
 JobWait = Annotated[float, Field(ge=0, le=600, description=(
-    "Seconds to wait before returning status='running' (poll again with the same arguments)."))]
+    "If running, poll with the same arguments."))]
 # How long tools that run an analysis on the side (plan_from_scenes, add_quality_markers)
 # wait for it before answering status='running'; inside 60 s client tool timeouts.
 ANALYSIS_WAIT = 45.0
@@ -1138,14 +1066,9 @@ def detect_beats(
 # Seeing footage: frames returned as images the model can look at
 # ────────────────────────────────────────────────────────────────────────────
 
-FrameWidth = Annotated[int, Field(ge=64, le=1920, description=(
-    "Pixel width of each frame (height keeps the aspect). Smaller is cheaper to look at."))]
-Layout = Annotated[Literal["separate", "grid"], Field(description=(
-    "separate: one image per frame with its own label. grid: one contact sheet "
-    "(cheaper; cells read left to right, top to bottom)."))]
-KeepFiles = Annotated[bool, Field(description=(
-    "Also keep the images on disk and list their paths in `files`. "
-    "Default false: the images are in the result and the temporary files are deleted."))]
+FrameWidth = Annotated[int, Field(ge=64, le=1920, description="Pixels per frame.")]
+Layout = Annotated[Literal["separate", "grid"], Field(description="Grid packs frames in reading order.")]
+KeepFiles = Annotated[bool, Field(description="Keep images on disk and return paths.")]
 
 
 def _persist_frames(paths: list[Path], tool: str) -> list[str]:
@@ -2246,11 +2169,7 @@ def render_preview(
 # Acting on Resolve (auto-routed: Studio API → live bridge → Console window → paste-able Lua)
 # ────────────────────────────────────────────────────────────────────────────
 
-Channel = Annotated[
-    Literal["auto", "studio", "bridge", "console", "manual"],
-    Field(description="auto picks Studio API, the live bridge or Resolve's Console, else returns "
-                      "Lua to paste."),
-]
+Channel = Literal["auto", "studio", "bridge", "console", "manual"]
 
 
 def _studio():
@@ -2288,14 +2207,15 @@ def get_resolve_state(
     track_index: Annotated[int, Field(ge=1)] = 1,
     include_markers: bool = False,
     channel: Channel = "auto",
+    offset: Annotated[int, Field(ge=0)] = 0,
+    limit: Annotated[int, Field(ge=1, le=1000)] = 200,
 ) -> dict[str, Any]:
-    """What is open in Resolve: project, timelines, current timeline (fps, duration, tracks,
-    markers) and optionally the clips on one track with their timeline positions.
+    """Read project and timeline. For clips on one track follow next_offset until truncated is false.
 
     Use it to read the timeline fps before frame math and to verify every change you make.
     """
     args = dict(include_clips=include_clips, track_type=track_type, track_index=track_index,
-                include_markers=include_markers)
+                include_markers=include_markers, offset=offset, max_clips=limit)
     if control.choose_channel(channel) == "manual":
         cs = console.status()
         return {
@@ -2308,6 +2228,60 @@ def get_resolve_state(
         }
     return control.perform(lua_lib.snippet_get_state(**args),
                            lambda: _studio().resolve_state(**args), channel)
+
+
+@tool(WRITE_FILES, title="Export project recovery files")
+def archive_project(
+    project: str, timeline: str, directory: str, save_first: bool = False,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Export DRP, current DRT, source inventory and hashes to a new folder. No media copied.
+
+    Name the active project and timeline. save_first also saves pending project changes.
+    The inventory includes file-backed media pool items. Check unresolved sequences, fonts,
+    plug-ins and Fusion dependencies separately. Failure can leave a partial folder.
+    """
+    from resolve_pilot.archive import archive
+    return archive(project, timeline, directory, save_first, channel)
+
+
+@tool(WRITE_FILES, title="Timeline summary and media dependencies")
+def inspect_timeline(
+    report_path: str | None = None, include_pool: bool = False, channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Summarize all tracks. Optional new local JSON file holds clips, paths and subtitle text.
+
+    include_pool also indexes file-backed media from other timelines and unused bins.
+    Unresolved file paths can include image sequence patterns. Inspect them before archiving.
+    """
+    data = snapshot.read(channel, include_pool=include_pool)
+    result = snapshot.summarize(data)
+    if report_path and data.get("ok"):
+        result["report_path"] = snapshot.save(data, report_path)
+    return result
+
+
+@tool(READ, title="Verify an assembly manifest")
+def verify_timeline(manifest: str, channel: Channel = "auto") -> dict[str, Any]:
+    """Compare the current A/V tracks with a build_timeline JSON file. Return counts and five differences."""
+    return conform.run(manifest, "verify", channel)
+
+
+@tool(EDIT_RESOLVE, title="Build a frame-accurate timeline")
+def build_timeline(
+    manifest: str, mode: Literal["preview", "create", "resume"] = "preview",
+    batch_size: Annotated[int, Field(ge=1, le=200)] = 48, channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Preview a local JSON manifest, create a new timeline or resume missing placements on the current one.
+
+    File fields: project, timeline, fps (number or fraction), optional resolution [w,h],
+    track_names (V1, A1 etc. to names), clips. Each clip has source (absolute or relative to
+    the file), track, start_frame and duration_frames in timeline frames, optional source_in_frame,
+    bin and numeric/boolean Inspector properties. Use add_subtitles separately.
+    Preview checks the file, not Resolve. Live writes use Lua. Resume compares all A/V clips
+    first and never deletes or replaces a conflict. If interrupted, verify_timeline before resuming.
+    """
+    return conform.run(manifest, mode, channel, batch_size)
 
 
 @tool(EDIT_RESOLVE, title="Import timeline")
@@ -2415,8 +2389,7 @@ def append_clips(
     channel: Channel = "auto",
     close_gaps: bool = False,
 ) -> dict[str, Any]:
-    """Build or extend a timeline live: append source ranges to the current, a named or a new
-    timeline, without an FCPXML round trip.
+    """Append source ranges to a timeline. Check placement warnings. Use add_subtitles for SRT files.
 
     Seconds are converted with the source clip's own fps (source range) and the timeline's
     fps (record position) inside Resolve. With close_gaps, an explicitly positioned clip
@@ -2978,43 +2951,87 @@ def apply_lut(
     return out
 
 
+@tool(READ, title="Render formats and codecs")
+def render_capabilities(
+    format: str | None = None, include_presets: bool = False, channel: Channel = "auto",
+) -> dict[str, Any]:
+    """List formats, codecs for one format (default current), and optionally presets."""
+    return control.perform(lua_lib.snippet_render_capabilities(format, include_presets),
+                           lambda: _studio().render_capabilities(format, include_presets), channel)
+
+
+@tool(EDIT_RESOLVE, title="Start one queued job")
+def start_render(
+    job_id: Annotated[str, Field(min_length=1)],
+    timeline: str | None = None,
+    output: str | None = None,
+    channel: Channel = "auto",
+) -> dict[str, Any]:
+    """Start just this ready job. Optional timeline and absolute output must match the queue.
+
+    If the output exists, queue a different filename. The manual path only returns Lua.
+    """
+    if not job_id.strip():
+        raise ValueError("A job ID is required")
+    chosen = control.choose_channel(channel)
+    if chosen != "manual":
+        before = render_status(channel=chosen, job_id=job_id)
+        if not before.get("ok"):
+            return dict(before, ok=False, started=False)
+        target = before["jobs"][0]
+        if (timeline is not None and timeline != target.get("timeline")) or (
+                output is not None and output != target.get("output")):
+            return dict(ok=False, channel=chosen, job_id=job_id, error="Job target changed")
+        timeline, output = target.get("timeline"), target.get("output")
+        if not output or not Path(output).is_absolute() or os.path.lexists(output):
+            return dict(ok=False, channel=chosen, job_id=job_id, error="Output missing or occupied")
+    return control.perform(lua_lib.snippet_start_render(job_id, timeline, output),
+                           lambda: _studio().start_render(job_id, timeline, output), chosen)
+
+
 @tool(EDIT_RESOLVE, title="Queue render")
 def queue_render(
-    preset: Annotated[str | None, Field(description=(
-        "Render preset loaded first; a wrong name returns available_presets. None keeps the "
-        "current Deliver settings."))] = "H.264 Master",
+    preset: str | None = "H.264 Master",
     target_dir: str = "~/Desktop/Renders",
-    custom_name: Annotated[str | None, Field(description="Output file name without extension.")] = None,
-    start: Annotated[bool, Field(description="Start rendering right away (then render_status).")] = False,
-    format: Annotated[str | None, Field(description="Container, e.g. mp4, mov (with codec).")] = None,
-    codec: Annotated[str | None, Field(description="e.g. H264, H265, ProRes422HQ; a wrong one returns available_codecs.")] = None,
-    width: Annotated[int | None, Field(ge=16, le=16384, description="Output width, e.g. 1080 for 9:16.")] = None,
-    height: Annotated[int | None, Field(ge=16, le=16384, description="Output height, e.g. 1920 for 9:16.")] = None,
-    start_seconds: Annotated[float | None, Field(ge=0, description="Render only from here (timeline seconds).")] = None,
-    end_seconds: Annotated[float | None, Field(gt=0, description="...to here.")] = None,
+    custom_name: Annotated[str | None, Field(description="File stem.")] = None,
+    start: bool = False,
+    format: str | None = None,
+    codec: str | None = None,
+    width: Annotated[int | None, Field(ge=16, le=16384)] = None,
+    height: Annotated[int | None, Field(ge=16, le=16384)] = None,
+    start_seconds: Annotated[float | None, Field(ge=0)] = None,
+    end_seconds: Annotated[float | None, Field(gt=0)] = None,
     export_audio: bool | None = None,
     channel: Channel = "auto",
     cleanup_after_render: bool = False,
+    keep_settings: bool = False,
+    options: RenderOptions | None = None,
 ) -> dict[str, Any]:
-    """Add the current timeline (or a part of it) to the render queue, optionally starting it.
+    """Queue a render. keep_settings skips the preset. Inspect settings before start_render.
 
-    Social delivery: make_format_version(aspect='9:16') first, then queue_render(format='mp4',
-    codec='H264', width=1080, height=1920). A 16:9 timeline rendered at 9:16 is letterboxed,
-    not cropped. The job's real settings come back in `settings`. Deliver size and frame
-    rate are reset to the timeline. Resolve restores the format and codec when readable.
-    With cleanup_after_render=true, wait up to ten minutes and remove only a completed job.
-    Set the client timeout above 630 seconds for this option. After a client timeout,
-    check render_status before queueing again.
+    Pass format and codec together. Give a range in seconds or timeline-relative frames
+    [start_frame, end_frame), or omit both for the entire timeline. options.bitrate_kbps=0
+    requests automatic quality. Profile, multi-pass and subtitle support depend on the host.
+    Missing receipt fields are unverified. Probe the actual file after render_status succeeds.
+    The fork restores timeline dimensions and the prior codec when readable.
+    cleanup_after_render requires start=true and a client timeout above 630s.
+    It removes only this job after success. Check render_status if interrupted.
     """
+    if keep_settings:
+        if preset not in (None, "H.264 Master"):
+            raise ValueError("Choose a preset or keep_settings, not both")
+        preset = None
+    requested = options.model_dump(exclude_none=True) if options else {}
     args = (preset, target_dir, custom_name, start, format, codec, width, height,
             start_seconds, end_seconds, export_audio)
-    simple = all(v is None for v in args[4:])
-    return control.perform(
-        lua_lib.snippet_render_current_timeline(*args, cleanup_after_render),
-        (lambda: _studio().render_current_timeline(preset, target_dir, custom_name, start,
-                                                   cleanup_after_render)) if simple else None,
+    result = control.perform(
+        lua_lib.snippet_render_current_timeline(*args, cleanup_after_render, requested),
+        lambda: _studio().render_current_timeline(*args[:4], cleanup_after_render, *args[4:], requested),
         channel, timeout=630 if cleanup_after_render else 60,
     )
+    if requested and result.get("job_id"):
+        rendering.annotate(result, requested)
+    return result
 
 
 @tool(_hints(read_only=False, idempotent=True), title="Open page")
@@ -3048,8 +3065,7 @@ def run_lua(
     args: Annotated[dict[str, Any] | None, Field(description="Arguments for the snippet.")] = None,
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0,
 ) -> dict[str, Any]:
-    """Execute Lua inside the running Resolve through the live bridge (Free or Studio), or
-    through its Console window where the bridge cannot run; `channel` says which.
+    """Run Lua with full project access via bridge or Console. Prefer dedicated tools. Check result.ok.
 
     The escape hatch for anything the dedicated tools don't cover. It can change or delete
     anything in the project, so read state first, keep scripts small, and confirm
@@ -3771,8 +3787,7 @@ def manage_projects(
     name: Annotated[str | None, Field(description="open / create: the project's name.")] = None,
     channel: Channel = "auto",
 ) -> dict[str, Any]:
-    """The projects in Resolve's current project folder and which one is open; open another
-    or create an empty one (for a first cut, or a scratch project to try things in).
+    """List projects. Opening or creating saves and replaces the current project, so confirm the switch.
 
     Opening or creating replaces the open project: it is saved first (`saved_previous`),
     and if that fails while it has timelines nothing is switched. Ask before leaving a
@@ -3959,24 +3974,42 @@ RENDER_STATUS_MAX_WAIT = 45.0   # per call, inside the 60 s tool timeout many MC
 
 @tool(READ, title="Render status")
 def render_status(
-    wait_seconds: Annotated[float, Field(ge=0, le=3600, description=(
-        "Keep polling until Resolve stops rendering or this many seconds pass (at most "
-        f"{RENDER_STATUS_MAX_WAIT:g} per call; call again while `done` is false); 0 = just look."))] = 0.0,
+    wait_seconds: Annotated[float, Field(ge=0, le=3600)] = 0.0,
     channel: Channel = "auto",
+    job_id: Annotated[str | None, Field(min_length=1)] = None,
 ) -> dict[str, Any]:
-    """Render queue: every job's status, percent done and time left, and whether Resolve is
-    rendering. Call after queue_render(start=true) to know when the file is ready."""
-    import time
+    """Poll up to 45s. Without job_id, done means queue idle. For one job check succeeded.
+
+    With job_id, done means terminal (including failure and cancellation). A missing
+    job or an idle queue with a Ready job does not establish successful completion.
+    """
+    if job_id is not None and not job_id.strip():
+        raise ValueError("A non-empty job_id is required")
     deadline = time.monotonic() + min(wait_seconds, RENDER_STATUS_MAX_WAIT)
+    code = lua_lib.snippet_render_status(job_id)
     while True:
-        out = control.perform(lua_lib.snippet_render_status(),
-                              lambda: _studio().render_jobs_status(), channel)
-        if out.get("channel") == "manual" or not out.get("rendering") or time.monotonic() >= deadline:
-            break
+        out = control.perform(code, lambda: _studio().render_jobs_status(job_id), channel)
+        if out.get("channel") == "manual":
+            return out
+        busy = bool(out.get("rendering"))
+        if job_id is None:
+            # Existing clients use done to wait for the queue to become idle.
+            out["done"] = not busy
+        else:
+            if not out.get("ok"):
+                return out
+            jobs = out.get("jobs") or []
+            if not jobs:
+                return dict(out, ok=False, job_id=job_id, status="missing", done=False, succeeded=None)
+            status = jobs[0].get("status") or "unknown"
+            state = status.lower()
+            success = state in ("complete", "completed")
+            failure = state in ("failed", "cancelled", "canceled", "error")
+            out.update(status=status, queue_idle=not busy, done=success or failure,
+                       succeeded=success if success or failure else None, ok=not failure)
+        if out["done"] or not busy or time.monotonic() >= deadline:
+            return out
         time.sleep(min(2.0, max(0.1, deadline - time.monotonic())))
-    if out.get("channel") != "manual":
-        out["done"] = not out.get("rendering")
-    return out
 
 
 @tool(READ, title="Screenshot Resolve (macOS)")
@@ -4090,6 +4123,9 @@ _TOOL_CHANNELS: dict[str, list[str]] = {
     "set_fusion_inputs": _LUA_ONLY,
     "inspect_fusion": _LUA_ONLY,
     "checkpoint": _LUA_ONLY,
+    "build_timeline": ["bridge", "console"],
+    "archive_project": ["studio", "bridge", "console"],
+    "verify_timeline": ["studio", "bridge", "console"],
     "grade_clips": _LUA_ONLY,
     "make_format_version": _LUA_ONLY,
     "manage_timelines": _LUA_ONLY,

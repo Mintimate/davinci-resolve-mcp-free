@@ -66,7 +66,7 @@ Point your MCP client at the absolute path to `resolve-pilot` in that environmen
 }
 ```
 
-`env` is optional. To list 15 tools instead of 72, set `RESOLVE_PILOT_TOOLSET` to `core` (omit it, or set `full`, for every tool). Claude Desktop's JSON has no comments, so add the key only if you want it.
+`env` is optional. For a shorter tool list, set `RESOLVE_PILOT_TOOLSET` to `core` (omit it, or set `full`, for every tool). Claude Desktop's JSON has no comments, so add the key only if you want it.
 
 **Claude Code** — register via the CLI (or put [`examples/claude_code_mcp.json`](examples/claude_code_mcp.json) at `.mcp.json` in a project):
 
@@ -74,7 +74,7 @@ Point your MCP client at the absolute path to `resolve-pilot` in that environmen
 claude mcp add resolve-pilot -s user -- /path/to/davinci-resolve-mcp-free/.venv/bin/resolve-pilot
 ```
 
-`.mcp.json` accepts `env`. Optional: `"RESOLVE_PILOT_TOOLSET": "core"` (15 tools). Omit it for `full` (all 72). The JSON file has no comments, so add the key only if you want it.
+`.mcp.json` accepts `env`. Optional: `"RESOLVE_PILOT_TOOLSET": "core"` (15 tools). Omit it for `full`. The JSON file has no comments, so add the key only if you want it.
 
 **Codex CLI** — register via `codex mcp add`:
 
@@ -91,7 +91,7 @@ startup_timeout_sec = 30
 tool_timeout_sec = 300
 
 [mcp_servers.resolve-pilot.env]
-# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 72).
+# Optional. Use core for talking footage, timeline for assembly, or omit for full.
 # RESOLVE_PILOT_TOOLSET = "core"
 ```
 
@@ -109,7 +109,7 @@ tool_timeout_sec = 300
 }
 ```
 
-`env` is optional. Gemini's settings file is strict JSON: add `"RESOLVE_PILOT_TOOLSET": "core"` only if you want the 15-tool list. Omit it for `full` (all 72).
+`env` is optional. Gemini's settings file is strict JSON: add `"RESOLVE_PILOT_TOOLSET": "core"` only if you want the 15-tool list. Omit it for `full`.
 
 **Antigravity** — register via `agy mcp add`:
 
@@ -131,7 +131,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 72). The config is strict JSON, so there is no comment to uncomment.
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full`. The config is strict JSON, so there is no comment to uncomment.
 
 **Cursor** — merge into `~/.cursor/mcp.json` (global) or `<workspace>/.cursor/mcp.json` (project; see [`examples/cursor_mcp.json`](examples/cursor_mcp.json)):
 
@@ -146,7 +146,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 72).
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full`.
 
 **VS Code (GitHub Copilot agent mode)** — add `.vscode/mcp.json` to your workspace (see [`examples/vscode_mcp.json`](examples/vscode_mcp.json), or register globally with `code --add-mcp`):
 
@@ -157,7 +157,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
       "type": "stdio",
       "command": "/path/to/davinci-resolve-mcp-free/.venv/bin/resolve-pilot",
       "env": {
-        // Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 72).
+        // Optional. Use core for talking footage, timeline for assembly, or omit for full.
         // "RESOLVE_PILOT_TOOLSET": "core"
       }
     }
@@ -178,7 +178,7 @@ or merge into `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agent
 }
 ```
 
-`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full` (all 72).
+`env` is optional. Add `"RESOLVE_PILOT_TOOLSET": "core"` for the 15-tool list; omit it for `full`.
 
 **Grok CLI** — register via `grok mcp add` (check connectivity with `grok mcp doctor resolve-pilot`):
 
@@ -195,7 +195,7 @@ args = []
 enabled = true
 
 [mcp_servers.resolve-pilot.env]
-# Optional. Uncomment for the 15-tool talking-footage list; omit for full (all 72).
+# Optional. Use core for talking footage, timeline for assembly, or omit for full.
 # RESOLVE_PILOT_TOOLSET = "core"
 ```
 
@@ -270,6 +270,8 @@ After connecting, ask your agent things like:
 | Resolve (auto-routed) | `get_resolve_state` · `import_timeline` (with `plan_id`: the timeline is compared with the plan) · `add_markers` · `edit_markers` (list / delete / update) · `manage_timelines` (list / open / rename / duplicate) · `add_quality_markers` · `set_clip_color` · `apply_lut` (a LUT file, or the built-in `hlg-to-rec709` for pale phone HDR clips) · `grade_clips` (CDL by numbers or copy a grade, verified on the frames) · `queue_render` (preset, or format / codec / size / range) · `make_format_version` (9:16, 4:5, 1:1 copy, centre-cropped) · `render_status` · `add_subtitles` · `add_title` (animated Text+, as a compound or with `editable=true` as one item) · `duplicate_title` · `list_fusion_templates` (the title and generator templates installed with Resolve, and which inputs hold their text) · `insert_fusion_template` (puts one on a free track as a native, editable item, Resolve 21.2.1+) · `set_fusion_inputs` (its words, size, colour or position, read back) · `animate_clip` (zoom / pan over a clip: rendered from its source and laid over it, keyed on the clip itself from Resolve 21.2.2 on, or Resolve's own Dynamic Zoom) · `keyframe_fusion` (keys on any number or point input of a title or Fusion clip, read back) · `checkpoint` (save / restore / .drp backup) · `open_page` |
 | Build timelines (auto-routed) | `import_media` (into bins, no duplicates) · `append_clips` (source ranges onto the current, a named or a new timeline, any track) · `remove_clips` (by index, name-checked) · `ripple_shift` |
 | Inspector & tracks (auto-routed) | `inspect_fusion` (read nodes, inputs, connections and key ranges) · `set_clip_properties` (zoom, pan, crop, opacity, scaling, speed, fades, enable; read back) · `set_transition` (dissolves, wipes, Fusion transitions, audio cross fades; checks for spare material) · `clip_effects` (list, add, take off) · `move_clips` (in time and between tracks; refuses to overwrite) · `set_tracks` (add, rename, mute/hide, lock) · `export_timeline` (FCPXML, EDL, AAF, OTIO, DRT, CSV) |
+| Assembly | `inspect_timeline` · `build_timeline` · `verify_timeline` |
+| Delivery and recovery | `render_capabilities` · `start_render` · `archive_project` |
 | Lua | `run_lua` (live) · `list_lua_snippets` · `render_lua_snippet` (paste) |
 | macOS UI | `send_keystroke` · `menu_pick` · `open_ai_feature` |
 
@@ -321,9 +323,46 @@ Groups and macros come first. Pass an exact `fusion_tool` name from the result t
 - Each input reports its driver. Connected inputs can include their upstream node and output. Key ranges are in the composition's frames and, as `first_key_seconds` / `last_key_seconds`, in seconds from the clip's start, which is what `keyframe_fusion` takes. A missing key count means the host did not give a usable list.
 - Values are off by default. Opt in on a named node for static numbers, points and recognized short captions. Expressions and arbitrary text fields such as file paths and scripts are omitted. A static input is not necessarily editable.
 
+### Assemble an edit from a local file
+
+`build_timeline(manifest=...)` previews a JSON file offline. Relative paths start in the manifest directory. Positions use zero-based timeline frames. Source in-points use native source frames.
+
+```json
+{
+  "project": "Demo", "timeline": "Cut 2", "fps": 24, "resolution": [1920, 1080],
+  "track_names": {"V1": "Picture", "A1": "Voice"},
+  "clips": [
+    {"source":"shot.mov","track":"V1","start_frame":0,"duration_frames":48,"bin":"Shots"},
+    {"source":"voice.wav","track":"A1","start_frame":0,"duration_frames":48,"bin":"Audio"}
+  ]
+}
+```
+
+With a live Lua connection use `mode="create"` for a new timeline. A batch can stop after a partial write. Use `verify_timeline` with the same manifest, then `mode="resume"` on that current timeline to place missing clips. Conflicts stop the run. A return of `status="partial"` means there are more batches. Inspector properties use numeric or Boolean values, including numeric enum IDs. Track settings, source paths, in-points, durations and requested properties are compared. Verify subtitles and rendered pictures separately.
+
+`inspect_timeline` returns a track summary. Set `report_path` to a new private JSON file for a detailed inventory. Use `include_pool=true` to include file paths from other bins as well.
+
+### Project recovery
+
+`archive_project` takes the current project and timeline names and a new absolute directory. It writes the project DRP, the current timeline DRT, a private media inventory, restore notes and checksums. `save_first=true` also saves existing edits. Keep the original media or make a separate verified copy. The inventory covers the active timeline and file-backed media pool entries, including unused bins. Check image sequences, fonts, external Fusion assets and plug-ins separately.
+
+### Rendering a reviewed job
+
+Use `render_capabilities(format="mp4")` for local codec IDs. `queue_render` loads H.264 Master by default. Set `keep_settings=true` to skip the preset, then specify overrides. The optional frame range is relative to the timeline and excludes its end.
+
+```json
+{"keep_settings":true,"format":"mp4","codec":"H265","custom_name":"test_01","options":{"single_clip":true,"profile":"Main10","bitrate_kbps":80000,"start_frame":0,"end_frame":120}}
+```
+
+Compare `settings`, `requested`, `mismatched` and `unverified`. Some codecs ignore options. Check the output of a short test before rendering the full timeline. Pass the returned ID to `start_render` with the expected timeline and output, then call `render_status(job_id=...)`. With a job ID, only `succeeded=true` confirms success. A cancelled or failed job is terminal too. Without an ID the original `done` flag only indicates an idle queue. Use a fresh filename for each job.
+
 ### Tool schemas and toolsets
 
-Schemas are portable (no `$ref`, `oneOf`, `anyOf`, or `const`), so Claude, Codex, Gemini, Cursor, and other MCP clients can call every tool. Optional fields are plain types. `edit_plan` operations are one object with `op` (`keep`, `remove`, `move`, `trim`, `update`, `insert`, `turn`, `set`). `RESOLVE_PILOT_TOOLSET=core` lists these 15 tools: `resolve_pilot_status`, `get_workflow_guide`, `scan_folder`, `transcribe_audio`, `scan_speech`, `grab_frames`, `plan_from_transcript`, `edit_plan`, `render_preview`, `export_fcpxml`, `export_srt`, `import_timeline`, `add_subtitles`, `setup_bridge`, `get_resolve_state`. The default `full` lists all 72. `run_lua` and `render_lua_snippet` take `args` as a JSON-object string. Set `RESOLVE_PILOT_TOOLSET` in a client's `env` where the client has one; leave it unset for `full`.
+For a small catalogue focused on assembling and delivering existing media, set `RESOLVE_PILOT_TOOLSET=timeline`. This leaves the default and the talking-footage `core` profile unchanged. To read just one part of a long guide, call `get_workflow_guide(name="live-control", section="index")` then pass one of its headings. For a known trap, pass `name="traps"` and its ID as `section`.
+
+The tool list gives short descriptions. Get the full notes for a single tool with `get_workflow_guide(name="queue_render")`. In `get_resolve_state(include_clips=true)`, read pages using `limit` and `offset=next_offset` while `truncated` is true. Clip indices remain relative to the entire track.
+
+Schemas are portable (no `$ref`, `oneOf`, `anyOf`, or `const`), so Claude, Codex, Gemini, Cursor, and other MCP clients can call every tool. Optional fields are plain types. `edit_plan` operations are one object with `op` (`keep`, `remove`, `move`, `trim`, `update`, `insert`, `turn`, `set`). `RESOLVE_PILOT_TOOLSET=core` lists these 15 tools: `resolve_pilot_status`, `get_workflow_guide`, `scan_folder`, `transcribe_audio`, `scan_speech`, `grab_frames`, `plan_from_transcript`, `edit_plan`, `render_preview`, `export_fcpxml`, `export_srt`, `import_timeline`, `add_subtitles`, `setup_bridge`, `get_resolve_state`. The default `full` lists all tools. `run_lua` and `render_lua_snippet` take `args` as a JSON-object string. Set `RESOLVE_PILOT_TOOLSET` in a client's `env` where the client has one; leave it unset for `full`.
 
 Designed for agents:
 - **Plans live on the server.** The agent gets a `plan_id` and refines the cut with small operations (`keep`, `trim`, `move`, `insert`, `set`, …) instead of re-sending a whole timeline as JSON.
@@ -384,6 +423,10 @@ The test suite runs against a mock of Resolve's API, so this table records what 
 | `export_srt` | a file you import | ✅ 20.3 Free, macOS (file import) | non-ASCII captions |
 | `inspect_fusion` | bridge · Console window · paste Lua | ✅ 21.2.2 Free, macOS (Console window) | a lower third template (its group first, then what is inside), a title of add_title, a clip with a zoom of animate_clip |
 | `get_resolve_state` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | <br>21.2.0: 198 clips with their sources; markers; background run with Finder frontmost and parked Console<br>21.2.2: Chinese project name read back from an empty project, no current timeline |
+| `archive_project` | Studio API · bridge · Console window | not yet | export both files and check dependency inventory on a recovery copy |
+| `inspect_timeline` | Studio API · bridge · Console window · paste Lua | not yet | track summary and optional local media report |
+| `verify_timeline` | Studio API · bridge · Console window | not yet | A/V sources, offsets, properties and durations |
+| `build_timeline` | bridge · Console window | not yet | batch append and resume after a partial write |
 | `import_timeline` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | FCPXML from export_fcpxml; paths with spaces, # and non-ASCII; with plan_id a 198-clip cut passes, a wrong frame rate is named<br>21.2.0: the 198-clip cut with plan_id: every clip on the plan's frames<br>21.2.2: a 29.97 fps timeline from FCPXML |
 | `import_media` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | bins, files already in the bin reused<br>21.2.0: two files into a new bin |
 | `append_clips` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | new timeline, exact source ranges, 23.976 into 24, audio on A2 at a record time<br>21.2.0: a new timeline from three source ranges; a requested 23.976 or 29.97 is refused and nothing is appended (whole-number 25 still applies)<br>21.2.2: new timelines from source ranges, a phone clip among them |
@@ -399,6 +442,8 @@ The test suite runs against a mock of Resolve's API, so this table records what 
 | `set_tracks` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | rename, lock, add<br>21.2.0: rename, add a video track |
 | `export_timeline` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | FCPXML, EDL, OTIO, DRT, AAF, CSV<br>21.2.0: FCPXML, EDL |
 | `apply_lut` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | a LUT from outside Resolve's LUT folder, copied in; the built-in hlg-to-rec709 on 198 phone HDR clips (37-41 dB against Apple's own conversion), an SDR timeline left alone<br>21.2.0: the built-in hlg-to-rec709 on 198 clips, looked at with timeline_frames |
+| `render_capabilities` | Studio API · bridge · Console window · paste Lua | not yet | check supported formats and codec IDs |
+| `start_render` | Studio API · bridge · Console window · paste Lua | not yet | verify a single job with another job in the queue |
 | `queue_render` | Studio API · bridge · Console window · paste Lua | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | known preset queued, an unknown one lists the presets; format / codec / size / range: a 3 s 1080×1920 H.264 MP4<br>21.2.0: a 2 s H.264 MP4, rendered and probed<br>21.2.2: seven timelines rendered to H.264 MP4 and looked at |
 | `open_page` | Studio API · bridge · Console window · paste Lua · macOS UI | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window) | all seven pages<br>21.2.0: color, edit, deliver, media |
 | `run_lua` | bridge · Console window | ✅ 20.3 Free, macOS (bridge)<br>✅ 21.2.0 Free, macOS (Console window)<br>✅ 21.2.2 Free, macOS (Console window) | results and errors; `return _G` does not hang. print capture and request globals were re-checked on 21.2.0 console, not on 20.3<br>21.2.0: values, print output, Lua errors; a 370 KB answer in seven parts; two print lines captured and a request global still there on the next call; background run with Finder frontmost and parked Console<br>21.2.2: values, tables, errors |

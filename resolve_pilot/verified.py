@@ -189,6 +189,12 @@ NOT_YET: dict[str, str] = {
     "reset_console": "reopen the Console and verify a Lua response on macOS",
     "ripple_shift": "check a multi-track shift and the title and generator guard",
     "duplicate_title": "duplicate Text+ and compound titles on a free track above V1",
+    "archive_project": "export both files and check dependency inventory on a recovery copy",
+    "inspect_timeline": "track summary and optional local media report",
+    "build_timeline": "batch append and resume after a partial write",
+    "verify_timeline": "A/V sources, offsets, properties and durations",
+    "render_capabilities": "check supported formats and codec IDs",
+    "start_render": "verify a single job with another job in the queue",
     "send_keystroke": "not run on 21.2.0: System Events Apple events are denied (-1743), "
                       "so no key was sent",
     "open_ai_feature": "smart reframe and voice isolation return ok false and open no dialog "

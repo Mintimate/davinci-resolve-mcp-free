@@ -422,6 +422,21 @@ def test_only_a_complete_answer_to_this_request_is_taken():
     assert console._parse("@@rp:abc:gone@@\n", "abc").kind == "gone"
 
 
+def test_dispatch_errors_distinguish_unsent_and_unknown(monkeypatch):
+    from resolve_pilot import mcp_server
+    assert "execution=not_sent" in mcp_server._explain(console.ConsoleNotSent("blocked"))
+    assert "execution=unknown" in mcp_server._explain(console.ConsoleError("lost"))
+    # Losing the second part of an answer cannot make the original command safe to repeat.
+    def send(rid, text, timeout, want_part=1, **kwargs):
+        if want_part == 1:
+            return console._Reply("part", 1, 2, "{")
+        raise console.ConsoleNotSent("part blocked")
+    monkeypatch.setattr(console, "_send", send)
+    with pytest.raises(console.ConsoleError) as info:
+        console._ask("id", "return 2", 1)
+    assert info.value.execution == "unknown"
+
+
 def test_an_answer_the_window_cut_short_is_not_believed(con, monkeypatch):
     whole = con.run
     monkeypatch.setattr(con, "run", lambda code: whole(code).replace('"result":', '"result" :'))

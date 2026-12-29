@@ -115,7 +115,9 @@ def perform(
     if channel in ("bridge", "console"):
         r = exec_live(channel, lua_code, timeout)
         if not r.ok:
-            raise BridgeError(f"Lua error inside Resolve: {r.error}")
+            raise BridgeError(f"[execution=failed] Lua error inside Resolve: {r.error}")
+        if getattr(r, "result_truncated", False):
+            raise BridgeError("[execution=unknown] Incomplete Resolve result. Read back before resending.")
         out: dict[str, Any] = {"channel": channel}
         out.update(r.result if isinstance(r.result, dict) else {"result": r.result})
         return out

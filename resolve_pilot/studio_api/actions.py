@@ -184,6 +184,7 @@ def resolve_state(
     track_index: int = 1,
     include_markers: bool = False,
     max_clips: int = 200,
+    offset: int = 0,
 ) -> dict[str, Any]:
     """Project / timeline snapshot in the same shape as the `get_state` snippet."""
     r = get_resolve()
@@ -232,9 +233,9 @@ def resolve_state(
         ]
     if include_clips:
         all_items = tl.GetItemListInTrack(track_type, int(track_index)) or []
-        items = [it for it in all_items if not _is_transition(it)]
+        items = all_items if track_type == "subtitle" else [it for it in all_items if not _is_transition(it)]
         clips = []
-        for i, it in enumerate(items[:max_clips]):
+        for i, it in enumerate(items[offset:offset + max_clips], offset):
             mpi = _try(it.GetMediaPoolItem)
             clips.append({
                 "index": i,
@@ -249,6 +250,9 @@ def resolve_state(
             })
         cur["track"] = f"{track_type} {track_index}"
         cur["clip_count"] = len(items)
+        cur.update(offset=offset, returned=len(clips), truncated=offset + len(clips) < len(items))
+        if cur["truncated"]:
+            cur["next_offset"] = offset + len(clips)
         cur["transition_count"] = len(all_items) - len(items)
         cur["clips"] = clips
     state["current_timeline"] = cur
@@ -317,10 +321,110 @@ def import_timeline(path: str, timeline_name: str | None = None,
     return out
 
 
-def render_current_timeline(preset: str = "H.264 Master", target_dir: str = "~/Desktop/Renders",
+def _render_code(choices, name):
+    return next((v for k, v in choices.items()
+                 if str(name).lower() in (str(k).lower(), str(v).lower())), None)
+
+
+def render_capabilities(format=None, include_presets=False):
+    p = _current_project()
+    formats = p.GetRenderFormats() or {}
+    current = p.GetCurrentRenderFormatAndCodec() or {}
+    ext = _render_code(formats, format) if format else current.get("format")
+    codecs = (p.GetRenderCodecs(ext) or {}) if ext else {}
+    out = dict(ok=bool(codecs), formats=formats, format=ext, codecs=codecs,
+               current=current, mode=p.GetCurrentRenderMode())
+    if include_presets:
+        out["presets"] = p.GetRenderPresetList() or []
+    return out
+
+
+def _start(p, job_id):
+    accepted = bool(p.StartRendering(job_id))
+    status = (p.GetRenderJobStatus(job_id) or {}).get("JobStatus")
+    out = dict(job_id=job_id, ok=accepted, started=accepted, status=status,
+               rendering=accepted and status == "Rendering")
+    if not accepted:
+        out["error"] = "StartRendering refused the queued job"
+    if status in ("Failed", "Cancelled", "Canceled"):
+        out["ok"] = False
+    return out
+
+
+def start_render(job_id, timeline=None, output=None):
+    p = _current_project()
+    job = next((j for j in p.GetRenderJobList() or [] if j.get("JobId") == job_id), None)
+    if not job:
+        return dict(ok=False, job_id=job_id, status="missing")
+    actual = os.path.join(job.get("TargetDir") or "", job.get("OutputFilename") or "")
+    if (timeline and job.get("TimelineName") != timeline) or (output and output != actual):
+        return dict(ok=False, job_id=job_id, error="Job target changed")
+    state = (p.GetRenderJobStatus(job_id) or {}).get("JobStatus")
+    if p.IsRenderingInProgress() or state not in ("Ready", "Queued"):
+        return dict(ok=False, job_id=job_id, status=state, error="Queue busy or job not ready")
+    return _start(p, job_id)
+
+
+def _queue_timeline(p, tl, preset, target_dir,
                             custom_name: str | None = None, start: bool = False,
-                            cleanup_after_render: bool = False) -> dict[str, Any]:
-    import os
+                            format=None, codec=None, width=None, height=None, start_seconds=None,
+                            end_seconds=None, export_audio=None, options=None) -> dict[str, Any]:
+    from resolve_pilot.rendering import job_settings, prepare
+
+    extra, bounds, single = prepare(options, start_seconds, end_seconds)
+    fps = (_numeric(_call(tl, "GetSetting", "timelineFrameRate")) or
+           _numeric(_call(p, "GetSetting", "timelineFrameRate")))
+    first = _call(tl, "GetStartFrame")
+    if (first is None or not fps) and (bounds or start_seconds is not None or end_seconds is not None):
+        return dict(ok=False, error="Timeline range unavailable")
+    settings = dict(extra, TargetDir=os.path.expanduser(target_dir), SelectAllFrames=True)
+    if bounds or start_seconds is not None or end_seconds is not None:
+        length = tl.GetEndFrame() - first
+        if bounds:
+            a, b = bounds[0], bounds[1] if bounds[1] is not None else length
+        else:
+            a = int((start_seconds or 0) * fps + 0.5)
+            b = int(end_seconds * fps + 0.5) if end_seconds is not None else length
+        if not 0 <= a < b <= length:
+            return dict(ok=False, error="Empty range or outside timeline")
+        settings.update(SelectAllFrames=False, MarkIn=first + a, MarkOut=first + b - 1)
+    if format:
+        ext = _render_code(p.GetRenderFormats() or {}, format)
+        if not ext:
+            return dict(ok=False, error="Unknown format", available_formats=list(p.GetRenderFormats().values()))
+        codecs = p.GetRenderCodecs(ext) or {}
+        ident = _render_code(codecs, codec)
+        if not ident or not p.SetCurrentRenderFormatAndCodec(ext, ident):
+            return dict(ok=False, error="Codec unavailable", available_codecs=sorted(codecs.values()))
+    if single is not None and p.GetCurrentRenderMode() != int(single):
+        p.SetCurrentRenderMode(int(single))
+        if p.GetCurrentRenderMode() != int(single):
+            return dict(ok=False, error="Render mode refused")
+    for key, value in (("CustomName", custom_name), ("FormatWidth", width),
+                       ("FormatHeight", height), ("ExportAudio", export_audio)):
+        if value is not None:
+            settings[key] = value
+    if not p.SetRenderSettings(settings):
+        return dict(ok=False, error="Resolve refused these render settings")
+    job = p.AddRenderJob()
+    if not job:
+        return dict(ok=False, error="AddRenderJob failed. Check the Deliver page.")
+    out = dict(ok=True, job_id=job, timeline=tl.GetName(), preset=preset, rendering=False,
+               timeline_start_frame=first)
+    for item in _call(p, "GetRenderJobList") or []:
+        if item.get("JobId") == job:
+            out["settings"] = job_settings(item, first, fps)
+            break
+    if start:
+        out.update(_start(p, job))
+    return out
+
+
+def render_current_timeline(preset: str | None = "H.264 Master", target_dir: str = "~/Desktop/Renders",
+                            custom_name: str | None = None, start: bool = False,
+                            cleanup_after_render: bool = False, format=None, codec=None,
+                            width=None, height=None, start_seconds=None, end_seconds=None,
+                            export_audio=None, options=None) -> dict[str, Any]:
     import time
     if cleanup_after_render and not start:
         raise ValueError("cleanup_after_render requires start=true")
@@ -332,27 +436,17 @@ def render_current_timeline(preset: str = "H.264 Master", target_dir: str = "~/D
                 "available_presets": list(p.GetRenderPresetList() or [])}
     result: dict[str, Any] = {"ok": False}
     try:
-        settings: dict[str, Any] = {"TargetDir": os.path.expanduser(target_dir)}
-        if custom_name:
-            settings["CustomName"] = custom_name
-        if not p.SetRenderSettings(settings):
-            result["error"] = "Resolve refused these render settings."
-            return result
-        job = p.AddRenderJob()
-        if not job:
-            result["error"] = "AddRenderJob failed. Check the Deliver page."
-            return result
-        result.update(ok=True, job_id=job, timeline=tl.GetName(), preset=preset, rendering=start)
-        if start and not p.StartRendering(job):
-            result.update(ok=False, rendering=False, error="Resolve did not start the render. Its job was kept.")
-        elif cleanup_after_render:
+        result = _queue_timeline(p, tl, preset, target_dir, custom_name, start, format, codec, width,
+                                 height, start_seconds, end_seconds, export_audio, options)
+        if cleanup_after_render and result.get("started"):
+            job = result["job_id"]
             deadline = time.monotonic() + 600
             while time.monotonic() < deadline:
                 status = p.GetRenderJobStatus(job) or {}
                 state = status.get("JobStatus")
                 if state in ("Complete", "Failed", "Cancelled"):
                     deleted = state == "Complete" and bool(_call(p, "DeleteRenderJob", job))
-                    result.update(render_status=state, rendering=False, job_deleted=deleted)
+                    result.update(render_status=state, status=state, rendering=False, job_deleted=deleted)
                     if not deleted:
                         result.update(ok=False, error=f"Job status {state}. Its job was kept in the queue.")
                     break
@@ -469,11 +563,13 @@ def export_timeline_stills(positions: list[dict], out_dir: str) -> dict[str, Any
     return {"ok": True, "timeline": tl.GetName(), "fps": fps, "drop_frame": df, "stills": stills}
 
 
-def render_jobs_status() -> dict[str, Any]:
+def render_jobs_status(job_id: str | None = None) -> dict[str, Any]:
     """Every render job with its status, plus whether Resolve is rendering now."""
     project = _current_project()
     jobs = []
     for job in project.GetRenderJobList() or []:
+        if job_id is not None and job.get("JobId") != job_id:
+            continue
         status = project.GetRenderJobStatus(job.get("JobId")) or {}
         jobs.append({"job_id": job.get("JobId"), "name": job.get("RenderJobName"),
                      "timeline": job.get("TimelineName"),

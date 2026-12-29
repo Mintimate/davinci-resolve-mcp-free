@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Short tool summaries with full notes available through `get_workflow_guide`. Page large tracks with `offset` and `limit`.
+- Inspect local render formats, queue frame ranges and optional encoder settings, start one reviewed job and poll by ID. `succeeded` distinguishes completion from failure and cancellation.
+- Preview, assemble and verify local timeline manifests. Inspect media usage and export DRP/DRT recovery files with a dependency inventory.
+- Distinguish unsent Console requests from interrupted responses and failed scripts. Check the target before retrying uncertain edits.
+
 ## 0.7.0
 
 Resolve's own title designs with your words in them, and the edit calls Resolve gained in 21.1 to 21.2. The new tools and modes were run on Resolve 21.2.2 Free through the Console window and looked at, in `timeline_frames` or in a Deliver render.

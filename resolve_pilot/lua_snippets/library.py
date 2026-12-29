@@ -426,17 +426,19 @@ return {{ok = true, timeline = timeline:GetName(), fps = fps, drop_frame = df, s
 
 
 @_snippet
-def snippet_render_status() -> str:
+def snippet_render_status(job_id: str | None = None) -> str:
     """List render jobs with status and progress, and whether Resolve is rendering."""
     return f"""-- resolve-pilot: render_status
-{_PROJECT_PREAMBLE}local jobs = {{}}
+{_PROJECT_PREAMBLE}local jobs, wanted = {{}}, {to_lua(job_id)}
 for _, job in ipairs(project:GetRenderJobList() or {{}}) do
-  local st = project:GetRenderJobStatus(job.JobId) or {{}}
-  local ms = st.EstimatedTimeRemainingInMs
-  jobs[#jobs + 1] = {{job_id = job.JobId, name = job.RenderJobName, timeline = job.TimelineName,
-    output = (job.TargetDir or "") .. {to_lua(os.sep)} .. (job.OutputFilename or ""),
-    status = st.JobStatus, percent = st.CompletionPercentage,
-    seconds_left = (ms and ms > 0) and ms / 1000 or nil, error = st.Error}}
+  if not wanted or job.JobId == wanted then
+    local st = project:GetRenderJobStatus(job.JobId) or {{}}
+    local ms = st.EstimatedTimeRemainingInMs
+    jobs[#jobs + 1] = {{job_id = job.JobId, name = job.RenderJobName, timeline = job.TimelineName,
+      output = (job.TargetDir or "") .. {to_lua(os.sep)} .. (job.OutputFilename or ""),
+      status = st.JobStatus, percent = st.CompletionPercentage,
+      seconds_left = (ms and ms > 0) and ms / 1000 or nil, error = st.Error}}
+  end
 end
 return {{ok = true, rendering = project:IsRenderingInProgress() and true or false, jobs = jobs}}
 """
@@ -1823,12 +1825,13 @@ def snippet_get_state(
     track_index: int = 1,
     include_markers: bool = False,
     max_clips: int = 200,
+    offset: int = 0,
 ) -> str:
     """Return project / timeline state as a table (pretty-printed in the Console)."""
     track_type = _pick(track_type, ("video", "audio", "subtitle"), "track type")
     return f"""-- resolve-pilot: get_state
 local include_clips, track_type, track_index = {to_lua(bool(include_clips))}, {to_lua(track_type)}, {int(track_index)}
-local include_markers, max_clips = {to_lua(bool(include_markers))}, {int(max_clips)}
+local include_markers, max_clips, offset = {to_lua(bool(include_markers))}, {int(max_clips)}, {int(offset)}
 {_CLIP_ITEMS}local function try(f, ...)
   if type(f) ~= "function" then return nil end
   local ok, v = pcall(f, ...)
@@ -1875,10 +1878,15 @@ if tl then
     cur.markers = list
   end
   if include_clips then
-    local items, transitions = clip_items(tl, track_type, track_index)
+    local items, transitions
+    if track_type == "subtitle" then
+      items, transitions = tl:GetItemListInTrack(track_type, track_index) or {{}}, 0
+    else
+      items, transitions = clip_items(tl, track_type, track_index)
+    end
     local clips = {{}}
-    for i, it in ipairs(items) do
-      if i > max_clips then break end
+    for i = offset + 1, math.min(#items, offset + max_clips) do
+      local it = items[i]
       local mpi = try(it.GetMediaPoolItem, it)
       clips[#clips + 1] = {{index = i - 1, name = it:GetName(),
         start_seconds = (it:GetStart() - start_frame) / fps, duration_seconds = it:GetDuration() / fps,
@@ -1887,7 +1895,9 @@ if tl then
         source_path = mpi and try(mpi.GetClipProperty, mpi, "File Path") or nil}}
     end
     cur.track = track_type .. " " .. track_index
-    cur.clip_count = #items
+    cur.clip_count, cur.offset, cur.returned = #items, offset, #clips
+    cur.truncated = offset + #clips < #items
+    if cur.truncated then cur.next_offset = offset + #clips end
     cur.transition_count = transitions
     cur.clips = clips
   end
@@ -2518,6 +2528,55 @@ return {{ok = ok and true or false}}
 """
 
 
+def snippet_render_capabilities(format: str | None = None, include_presets: bool = False) -> str:
+    return f"""-- resolve-pilot: render_capabilities
+{_PROJECT_PREAMBLE}local fmt = {to_lua(format)}
+local formats, codecs = {{}}, {{}}
+for name, ext in pairs(project:GetRenderFormats() or {{}}) do
+  if name ~= "__flags" then
+    formats[name] = ext
+    if fmt and (name:lower() == fmt:lower() or ext:lower() == fmt:lower()) then fmt = ext end
+  end
+end
+local current = project:GetCurrentRenderFormatAndCodec() or {{}}
+fmt = fmt or current.format
+if fmt then
+  for name, value in pairs(project:GetRenderCodecs(fmt) or {{}}) do
+    if name ~= "__flags" then codecs[name] = value end
+  end
+end
+local r = {{ok=next(codecs) ~= nil, formats=formats, format=fmt, codecs=codecs, current=current,
+           mode=project:GetCurrentRenderMode()}}
+if {to_lua(include_presets)} then r.presets = project:GetRenderPresetList() end
+return r
+"""
+
+
+def snippet_start_render(job_id: str, timeline: str | None, output: str | None) -> str:
+    return f"""-- resolve-pilot: start_render
+{_PROJECT_PREAMBLE}local id, name, path = {to_lua(job_id)}, {to_lua(timeline)}, {to_lua(output)}
+local found
+for _,j in ipairs(project:GetRenderJobList() or {{}}) do
+  if j.JobId == id then found = j end
+end
+if not found then return {{ok=false, job_id=id, status="missing"}} end
+local actual = (found.TargetDir or "") .. {to_lua(os.sep)} .. (found.OutputFilename or "")
+if (name and found.TimelineName ~= name) or (path and path ~= actual) then
+  return {{ok=false, job_id=id, error="Job target changed"}}
+end
+local state = (project:GetRenderJobStatus(id) or {{}}).JobStatus
+if project:IsRenderingInProgress() or (state ~= "Ready" and state ~= "Queued") then
+  return {{ok=false, job_id=id, status=state, error="Queue busy or job not ready"}}
+end
+local started = project:StartRendering(id) == true
+local after = (project:GetRenderJobStatus(id) or {{}}).JobStatus
+local r = {{ok=started, job_id=id, started=started, rendering=started and after=="Rendering", status=after}}
+if not started then r.error = "StartRendering refused the queued job" end
+if after=="Failed" or after=="Cancelled" or after=="Canceled" then r.ok=false end
+return r
+"""
+
+
 @_snippet
 def snippet_render_current_timeline(
     preset: str | None = "H.264 Master",
@@ -2532,6 +2591,7 @@ def snippet_render_current_timeline(
     end_seconds: float | None = None,
     export_audio: bool | None = None,
     cleanup_after_render: bool = False,
+    options: dict | None = None,
 ) -> str:
     """Queue the current timeline (or a range of it) for render; optionally start rendering.
 
@@ -2540,7 +2600,11 @@ def snippet_render_current_timeline(
     """
     if cleanup_after_render and not start:
         raise ValueError("cleanup_after_render requires start=true")
-    settings: dict[str, Any] = {"TargetDir": os.path.expanduser(target_dir)}
+    from resolve_pilot.rendering import KEYS, prepare
+
+    extra, frames, single = prepare(options, start_seconds, end_seconds)
+    readback = ", ".join(f"{key} = got.{field}" for key, field in KEYS.items())
+    settings: dict[str, Any] = {"TargetDir": os.path.expanduser(target_dir), **extra}
     if custom_name:
         settings["CustomName"] = custom_name
     for name, v in (("width", width), ("height", height)):
@@ -2562,7 +2626,20 @@ def snippet_render_current_timeline(
         rng = [a, None if end_seconds is None else float(end_seconds)]
     return f"""-- resolve-pilot: render_current_timeline
 {_TIMELINE_PREAMBLE}{_TIMELINE_FPS}local preset, fmt, codec, rng = {to_lua(preset)}, {to_lua(format)}, {to_lua(codec)}, {to_lua(rng)}
-local settings = {to_lua(settings)}
+local settings, frames, single = {to_lua(settings)}, {to_lua(frames)}, {to_lua(single)}
+local first, last = timeline:GetStartFrame(), timeline:GetEndFrame()
+if frames or rng then
+  local a = frames and frames[1] or math.floor(rng[1] * fps + 0.5)
+  local b = last - first
+  if frames and frames[2] then b = frames[2]
+  elseif rng and rng[2] then b = math.floor(rng[2] * fps + 0.5) end
+  if a < 0 or b <= a or b > last - first then
+    return {{ok=false, error="Empty range or outside timeline"}}
+  end
+  settings.SelectAllFrames, settings.MarkIn, settings.MarkOut = false, first + a, first + b - 1
+else
+  settings.SelectAllFrames = true
+end
 local page = resolve:GetCurrentPage()
 local previous_format = project.GetCurrentRenderFormatAndCodec and project:GetCurrentRenderFormatAndCodec() or nil
 local changed = false
@@ -2616,13 +2693,10 @@ if fmt then
   end
   changed = true
 end
-local start = timeline:GetStartFrame()
-if rng then
-  settings.SelectAllFrames = false
-  settings.MarkIn = start + math.floor(rng[1] * fps + 0.5)
-  settings.MarkOut = rng[2] and (start + math.floor(rng[2] * fps + 0.5) - 1) or (timeline:GetEndFrame() - 1)
-else
-  settings.SelectAllFrames = true
+if single ~= nil then
+  local mode = single and 1 or 0
+  if project:GetCurrentRenderMode() ~= mode then project:SetCurrentRenderMode(mode) end
+  if project:GetCurrentRenderMode() ~= mode then return finish({{ok=false, error="Render mode refused"}}) end
 end
 if not project:SetRenderSettings(settings) then
   return finish({{ok = false, error = "Resolve refused these render settings (check the size for this codec)."}})
@@ -2635,23 +2709,32 @@ end
 local got
 for _, j in ipairs(project:GetRenderJobList() or {{}}) do if j.JobId == job then got = j end end
 local go = {to_lua(bool(start))}
-local started = not go or project:StartRendering(job)
-local r = {{ok = true, job_id = job, timeline = timeline:GetName(), preset = preset, rendering = go}}
+local r = {{ok = true, job_id = job, timeline = timeline:GetName(), preset = preset, rendering = false,
+            timeline_start_frame = first}}
+if go then
+  local accepted = project:StartRendering(job)
+  local status = (project:GetRenderJobStatus(job) or {{}}).JobStatus
+  r.status, r.started = status, accepted == true
+  r.rendering = r.started and status == "Rendering"
+  if not r.started then r.ok, r.error = false, "StartRendering refused the queued job" end
+  if status == "Failed" or status == "Cancelled" or status == "Canceled" then r.ok = false end
+end
 if got then
   r.settings = {{format = got.VideoFormat, codec = got.VideoCodec, width = got.FormatWidth,
-    height = got.FormatHeight, frame_rate = got.FrameRate, audio = got.IsExportAudio,
-    start_seconds = (got.MarkIn - start) / fps, end_seconds = (got.MarkOut + 1 - start) / fps,
+    height = got.FormatHeight, audio = got.IsExportAudio, mode = got.RenderMode,
+    mark_in = got.MarkIn, mark_out = got.MarkOut, {readback},
     output = (got.TargetDir or "") .. {to_lua(os.sep)} .. (got.OutputFilename or "")}}
+  if got.MarkIn and got.MarkOut then
+    r.settings.start_seconds = (got.MarkIn - first) / fps
+    r.settings.end_seconds = (got.MarkOut + 1 - first) / fps
+  end
 end
-if go and not started then
-  r.ok, r.rendering, r.error = false, false, "Resolve did not start the render. Its job was kept."
-end
-if {to_lua(cleanup_after_render)} and go and started then
+if {to_lua(cleanup_after_render)} and go and r.started then
   local deadline = os.time() + 600
   repeat
     local status = project:GetRenderJobStatus(job) or {{}}
     if status.JobStatus == "Complete" or status.JobStatus == "Failed" or status.JobStatus == "Cancelled" then
-      r.render_status = status.JobStatus
+      r.render_status, r.status = status.JobStatus, status.JobStatus
       r.rendering = false
       r.job_deleted = status.JobStatus == "Complete" and project:DeleteRenderJob(job) and true or false
       if not r.job_deleted then

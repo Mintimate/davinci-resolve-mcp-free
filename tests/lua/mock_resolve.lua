@@ -456,6 +456,9 @@ function Project:SetRenderSettings(s)
   return true
 end
 -- Render formats map display name -> extension; codecs map name -> code (Resolve 20.3).
+function Project:GetCurrentRenderMode() return self.render_mode or 0 end
+function Project:SetCurrentRenderMode(n) self.render_mode = n; return true end
+function Project:GetCurrentRenderFormatAndCodec() return self.render_fc or {format="mov", codec="H264"} end
 function Project:GetRenderFormats() return { MP4 = "mp4", QuickTime = "mov", __flags = 1 } end
 function Project:GetRenderCodecs(ext)
   if ext == "mp4" then return { ["H.264"] = "H264", ["H.265"] = "H265", __flags = 1 } end
@@ -476,7 +479,9 @@ function Project:AddRenderJob()
   local tl = self.current
   self.job_info = self.job_info or {}
   self.job_info[id] = { VideoFormat = fc.format:upper(), VideoCodec = fc.codec, FormatWidth = s.FormatWidth or 1920,
-    FormatHeight = s.FormatHeight or 1080, FrameRate = "24", IsExportAudio = s.ExportAudio ~= false,
+    FormatHeight = s.FormatHeight or 1080, FrameRate = tostring(s.FrameRate or 24), IsExportAudio = s.ExportAudio ~= false,
+    EncodingProfile=s.EncodingProfile, MultiPassEncode=s.MultiPassEncode, AudioCodec=s.AudioCodec,
+    RenderMode=self.render_mode == 1 and "Single clip" or "Individual clips",
     MarkIn = s.SelectAllFrames == false and s.MarkIn or tl.start, MarkOut = s.SelectAllFrames == false and s.MarkOut or tl:GetEndFrame() - 1,
     TargetDir = s.TargetDir or "/out", OutputFilename = (s.CustomName or id) .. "." .. fc.format }
   return id

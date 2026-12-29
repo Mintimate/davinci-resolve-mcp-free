@@ -44,8 +44,8 @@ EXPECTED_TOOLS = {
     # export
     "export_fcpxml", "export_srt", "render_preview", "export_chapters", "mix_audio", "make_overlay", "animate_clip", "keyframe_fusion",
     # resolve
-    "get_resolve_state", "import_timeline", "add_markers", "add_quality_markers", "set_clip_color",
-    "apply_lut", "queue_render", "render_status", "add_subtitles", "add_title", "duplicate_title", "checkpoint", "grade_clips", "make_format_version", "manage_timelines", "manage_projects", "edit_markers", "open_page", "run_lua", "list_lua_snippets", "render_lua_snippet",
+    "get_resolve_state", "archive_project", "inspect_timeline", "build_timeline", "verify_timeline", "import_timeline", "add_markers", "add_quality_markers", "set_clip_color",
+    "apply_lut", "queue_render", "render_status", "start_render", "render_capabilities", "add_subtitles", "add_title", "duplicate_title", "checkpoint", "grade_clips", "make_format_version", "manage_timelines", "manage_projects", "edit_markers", "open_page", "run_lua", "list_lua_snippets", "render_lua_snippet",
     # live timeline building
     "import_media", "append_clips", "remove_clips", "insert_fusion_template",
     "list_fusion_templates", "set_fusion_inputs", "set_transition", "clip_effects", "move_clips", "ripple_shift",
@@ -58,7 +58,7 @@ EXPECTED_TOOLS = {
 
 def test_server_registers_exactly_the_expected_tools():
     names = set(_annotations())
-    assert len(EXPECTED_TOOLS) == 72
+    assert len(EXPECTED_TOOLS) == 78
     assert names == EXPECTED_TOOLS, (sorted(EXPECTED_TOOLS - names), sorted(names - EXPECTED_TOOLS))
 
 
