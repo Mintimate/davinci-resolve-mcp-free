@@ -498,10 +498,11 @@ def _bridge_on_this_resolve(resolve_version: str | None, studio: bool,
 
 @tool(READ, title="Status and capabilities")
 def resolve_pilot_status() -> dict[str, Any]:
-    """Report what resolve-pilot can do on this machine and how it reaches Resolve.
+    """Report what resolve-pilot can do on this machine and how it reaches Resolve. On channel
+    "manual" nothing has run: give the user the returned `lua_code` and `instructions`.
 
     Call once at the start of a session. `channel` is studio / bridge / console / manual (see
-    the server instructions); `next_steps` says what to set up for missing capabilities.
+    get_workflow_guide('live-control')); `next_steps` says what to set up for missing capabilities.
     """
     studio_ok, studio_detail = control.studio_status(refresh=True)
     br = bridge.status()
@@ -2293,7 +2294,8 @@ def import_timeline(
     plan_id: Annotated[str | None, Field(description=(
         "The plan the file was exported from: the imported timeline is compared with it."))] = None,
 ) -> dict[str, Any]:
-    """Import a timeline file into the open project and make it the current timeline.
+    """Import a timeline file into the open project and make it the current timeline. With
+    plan_id, stop if `plan_check.ok` is false: the timeline is not the plan.
 
     With plan_id the clips are read back and compared with the plan (`plan_check`): the
     count, every clip's frames, its source file and in-point, and the turns. `ok: false`
@@ -2460,10 +2462,11 @@ def move_clips(
         "Move linked sound/picture by the same track offset. Defaults on for native moves."))] = None,
 ) -> dict[str, Any]:
     """Preview a move, then pass confirm=true to apply it. Give one time or just to_track.
+    Transitions on vacated cuts are lost and indices can change. Always read the timeline again.
 
     Native moves (21.1.2+) refuse occupied destinations and report lost transitions.
     On older builds only by_seconds or to_seconds can re-create media without linked clips.
-    Review will_be_lost first. Read the timeline again after moving as indices can change.
+    Review will_be_lost first.
     """
     import datetime as _dt
     label = f"before move_clips {_dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
@@ -2705,7 +2708,7 @@ def set_clip_properties(
 ) -> dict[str, Any]:
     """Change Inspector properties of timeline clips (zoom, position, rotation, crop, flip,
     opacity, composite mode, scaling), their speed and fades (Resolve 21.2+), and enable or
-    disable them, with read-back.
+    disable them, with read-back: trust `ok` and `mismatched`, not the request.
 
     Each clip comes back as {index, name, requested, actual, ok, mismatched}: `ok` is what
     Resolve reports *after* the write (GetProperty / GetClipEnabled), not the setter's
@@ -2929,7 +2932,8 @@ def apply_lut(
     node_index: Annotated[int, Field(ge=1, description="Color node that receives the LUT (replaces its LUT).")] = 1,
     channel: Channel = "auto",
 ) -> dict[str, Any]:
-    """Apply a LUT to every clip on a video track, at one color node.
+    """Apply a LUT to every clip on a video track, at one color node. Replaces the LUT already
+    on that node: confirm with the user first.
 
     LUTs outside Resolve's LUT folder are copied into <LUT folder>/resolve-pilot first;
     Resolve silently refuses LUTs anywhere else.
@@ -3008,6 +3012,7 @@ def queue_render(
     options: RenderOptions | None = None,
 ) -> dict[str, Any]:
     """Queue a render. keep_settings skips the preset. Inspect settings before start_render.
+    Each call adds a job. After an error or timeout, check render_status before retrying.
 
     Pass format and codec together. Give a range in seconds or timeline-relative frames
     [start_frame, end_frame), or omit both for the entire timeline. options.bitrate_kbps=0
@@ -3065,7 +3070,9 @@ def run_lua(
     args: Annotated[dict[str, Any] | None, Field(description="Arguments for the snippet.")] = None,
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0,
 ) -> dict[str, Any]:
-    """Run Lua with full project access via bridge or Console. Prefer dedicated tools. Check result.ok.
+    """Run Lua inside the live project via bridge or Console. It can change or delete anything:
+    prefer dedicated tools, read state first, confirm destructive steps with the user, and
+    check result.ok.
 
     The escape hatch for anything the dedicated tools don't cover. It can change or delete
     anything in the project, so read state first, keep scripts small, and confirm
@@ -3150,7 +3157,8 @@ def send_keystroke(
     modifiers: Annotated[str, Field(description=(
         "'+'-joined: command/cmd, shift, option/opt/alt, control/ctrl/ctl; e.g. 'shift+command'."))] = "",
 ) -> dict[str, Any]:
-    """Send a keyboard shortcut to Resolve (brought to the front first). macOS only.
+    """Send a keyboard shortcut to Resolve (brought to the front first). macOS only. It acts on
+    whatever is selected there: confirm delete or overwrite shortcuts with the user.
 
     Nothing is typed if Resolve cannot be brought to the front (ok=false), so the
     keystroke never lands in another app.
@@ -3168,7 +3176,8 @@ def send_keystroke(
 def menu_pick(
     menu_path: Annotated[list[str], Field(min_length=2, description='e.g. ["File", "Import", "Timeline…"].')],
 ) -> dict[str, Any]:
-    """Click a Resolve menu item by its path. macOS only; needs Accessibility permission."""
+    """Click a Resolve menu item by its path. macOS only; needs Accessibility permission. Confirm
+    items that delete or overwrite with the user."""
     _require_macos("menu_pick")
     from resolve_pilot.ui_automation import menu_pick as ui_menu_pick
     res = _ui_call(ui_menu_pick, menu_path)
@@ -3203,6 +3212,7 @@ def add_subtitles(
         "Or the plan this timeline was imported from: captions follow its cut (see export_srt)."))] = None,
 ) -> dict[str, Any]:
     """Put subtitles on the current timeline's subtitle track, timed from the timeline start.
+    After a rough cut pass plan_id, or the captions keep the source's times and miss the cut.
 
     With transcript_id alone the captions keep the source's own times: right only when
     the timeline plays the transcribed file from its start. After a rough cut pass plan_id,
@@ -3258,6 +3268,7 @@ def insert_fusion_template(
     channel: Channel = "auto",
 ) -> dict[str, Any]:
     """Place an editable Fusion title or generator within the current edit (Resolve 21.2.1+).
+    If `check_before_retry` is set, inspect that track and frame before trying again.
 
     list_fusion_templates has the names. The template comes with its sample text: pass the
     returned `text_inputs` to set_fusion_inputs, then look with timeline_frames. A failed
@@ -3320,7 +3331,8 @@ def set_fusion_inputs(
     comp_index: Annotated[int | None, Field(ge=1, description="One-based if several.")] = None,
     channel: Channel = "auto",
 ) -> dict[str, Any]:
-    """Change the words, numbers or points of a title or Fusion template on the timeline.
+    """Change the words, numbers or points of a title or Fusion template on the timeline. Trust
+    `ok` and `mismatched`, not the request.
 
     All or nothing: `refused` says why an input cannot be written (animated, driven by another
     tool, not a caption) and then nothing changes. Values are read back: trust `ok` and
@@ -3727,6 +3739,7 @@ def grade_clips(
 ) -> dict[str, Any]:
     """Primary colour by numbers (ASC CDL: slope = gain, offset = lift, power = gamma,
     saturation) on one colour node, or copy one clip's grade to others ("match these").
+    It replaces what is there and the old values cannot be read back: checkpoint first.
 
     Warmer: slope [1.06, 1, 0.94]; more contrast: power 1.1; punchier: saturation 1.15;
     a little brighter: offset 0.02. Resolve cannot read a CDL back, so `verify` compares
@@ -3821,7 +3834,8 @@ def edit_markers(
     new_color: Annotated[str | None, Field(description="update: new color.")] = None,
     channel: Channel = "auto",
 ) -> dict[str, Any]:
-    """Read and tidy the current timeline's markers (add them with add_markers).
+    """Read and tidy the current timeline's markers (add them with add_markers). delete and
+    update cannot be undone: confirm with the user first.
 
     Selectors combine (frames/seconds AND color AND prefix). delete needs a selector, so
     it never clears everything by accident. update rewrites name / note / color in place.
